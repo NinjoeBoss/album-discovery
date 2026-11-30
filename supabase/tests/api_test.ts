@@ -17,7 +17,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(input?.url || input);
   if (url.startsWith("https://mailer.test")) { sentMail.push(JSON.parse(init.body)); return new Response('{"ok":true,"result":true}'); }
   if (url.includes("itunes.apple.com/search?entity=album")) {
-    return Response.json({ results: [{ collectionName: "Test Album", artistName: "Test Artist", artworkUrl100: "https://is1.mzstatic.com/x/100x100bb.jpg", collectionViewUrl: "https://music.apple.com/us/album/test/1", collectionId: 1, collectionExplicitness: "explicit", releaseDate: "2001-01-01", trackCount: 2 }] });
+    return Response.json({ results: [{ collectionName: "Test Album", artistName: "Test Artist", artworkUrl100: "https://is1.mzstatic.com/x/100x100bb.jpg", collectionViewUrl: "https://music.apple.com/us/album/test/1", collectionId: 1, collectionExplicitness: "explicit", releaseDate: "2001-01-01", trackCount: 2, primaryGenreName: "Hip-Hop/Rap" }] });
   }
   if (url.includes("itunes.apple.com/lookup?entity=song")) {
     return Response.json({ results: [{ wrapperType: "track", kind: "song", trackName: "One", discNumber: 1, trackNumber: 1, trackViewUrl: "https://music.apple.com/us/album/test/1?i=11&uo=4" }, { wrapperType: "track", kind: "song", trackName: "Two", discNumber: 1, trackNumber: 2, trackViewUrl: "https://music.apple.com/us/album/test/1?i=12" }] });
@@ -129,6 +129,7 @@ Deno.test("picks: turn order, one ahead, no repeats, change, remove", async () =
   const added = r.data.albums.find((x: any) => x.row === r.row);
   assertEquals(added.cover, "https://is1.mzstatic.com/chosen.jpg");
   assertEquals(added.tracks, ["One", "Two"]);                 // looked up right away
+  assertEquals(added.genre, "Hip Hop");                       // Apple's Hip-Hop/Rap, tidied
   assertEquals(added.apple, "https://music.apple.com/us/album/test/1");
   await assertRejects(() => call("submitPick", ["Luke", "Other", "Band", "", "", null], LUKE), Error, "lined up");
   const c = await call("submitPick", ["Luke", "Swapped", "Band", "", "", r.row], LUKE);

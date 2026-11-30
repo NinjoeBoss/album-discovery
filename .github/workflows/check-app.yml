@@ -1,0 +1,25 @@
+# Quick checks on every push that changes the app: the script parses, and the
+# ?v= on app.css / app.js in index.html matches VERSION in sw.js (otherwise phones
+# could mix an old script with a new page).
+name: Check app files
+
+on:
+  push:
+    paths: ['index.html', 'app.css', 'app.js', 'sw.js']
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Script parses
+        run: node --check app.js && node --check sw.js
+      - name: Versions match
+        run: |
+          v=$(grep -oE "VERSION = '[^']+'" sw.js | cut -d"'" -f2)
+          echo "sw.js VERSION: $v"
+          for f in app.css app.js; do
+            grep -q "$f?v=$v\"" index.html || { echo "::error title=Version::index.html doesn't load $f?v=$v"; exit 1; }
+          done
+          echo "index.html loads app.css and app.js at $v"

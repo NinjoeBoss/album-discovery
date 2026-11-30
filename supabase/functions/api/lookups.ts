@@ -149,6 +149,36 @@ export async function findCover(album: string, artist: string): Promise<string> 
   } catch { return ""; }
 }
 
+/* ---------- genre ---------- */
+
+/** Apple's genre names, tidied into the club's buckets (one per album, so the stats can group them). */
+const GENRES: Record<string, string> = {
+  "hip-hop/rap": "Hip Hop", "hip-hop": "Hip Hop", "rap": "Hip Hop", "west coast rap": "Hip Hop", "east coast rap": "Hip Hop",
+  "hardcore rap": "Hip Hop", "gangsta rap": "Hip Hop", "underground rap": "Hip Hop", "alternative rap": "Hip Hop",
+  "r&b/soul": "R&B and Soul", "r&b": "R&B and Soul", "soul": "R&B and Soul", "contemporary r&b": "R&B and Soul", "neo-soul": "R&B and Soul",
+  "metal": "Metal", "heavy metal": "Metal", "death metal/black metal": "Metal", "hard rock": "Hard Rock",
+  "alternative": "Alternative", "indie rock": "Alternative", "college rock": "Alternative", "punk": "Punk", "emo": "Alternative",
+  "rock": "Rock", "prog-rock/art rock": "Rock", "psychedelic": "Rock", "classic rock": "Rock", "adult alternative": "Alternative",
+  "pop": "Pop", "pop/rock": "Pop", "k-pop": "Pop", "teen pop": "Pop", "singer/songwriter": "Singer Songwriter",
+  "electronic": "Electronic", "dance": "Electronic", "house": "Electronic", "techno": "Electronic", "electronica": "Electronic", "idm/experimental": "Electronic",
+  "country": "Country", "americana": "Country", "jazz": "Jazz", "blues": "Blues", "folk": "Folk", "christian": "Christian",
+  "christian & gospel": "Christian", "gospel": "Christian", "soundtrack": "Soundtrack", "reggae": "Reggae", "latin": "Latin",
+  "urbano latino": "Latin", "classical": "Classical", "world": "World", "funk": "R&B and Soul", "disco": "Electronic",
+};
+export const tidyGenre = (g: unknown) => {
+  const k = String(g ?? "").trim().toLowerCase();
+  return k ? GENRES[k] || String(g).trim().replace(/-/g, " ").replace(/\//g, " and ") : "";
+};
+
+/** Genre (and release year, for albums saved without one) from Apple's listing of the album. */
+export async function findGenre(album: string, artist: string): Promise<{ genre: string; year: string } | null> {
+  const results = (await itunes(`search?entity=album&limit=10&country=us&term=${encodeURIComponent(album + " " + (artist || ""))}`)).results || [];
+  let pick = bestMatch(results, album, artist);
+  if (!pick && artist) pick = bestMatch(await artistAlbums(artist), album, artist);
+  if (!pick) return null;
+  return { genre: tidyGenre(pick.primaryGenreName), year: String(pick.releaseDate || "").slice(0, 4) };
+}
+
 /* ---------- tracklist ---------- */
 
 export async function findTracks(album: string, artist: string): Promise<string[]> {

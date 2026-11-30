@@ -33,7 +33,7 @@ On their turn, after locking in an album nobody has heard, a member can also sha
 
 ## Making changes
 
-- Edit `index.html`, then bump `VERSION` in `sw.js` so phones pick up the new copy.
+- The app is `index.html` (page outline and start up), `app.css` (styles) and `app.js` (everything else). After a change, bump `VERSION` in `sw.js` and put the same value in the `?v=` of the `app.css` and `app.js` links in `index.html`, so phones pick up the new copy together.
 - Server changes go in `supabase/functions/api/` (and database changes as a new file in `supabase/migrations/`). Pushing to `main` deploys them automatically.
 
 ## The mailer (Apps Script)

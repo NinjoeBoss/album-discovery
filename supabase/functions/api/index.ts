@@ -253,6 +253,11 @@ async function fillLookups(rows: any[], budgetMs = LOOKUP_MS) {
     field(r, "apple", () => L.appleAlbumLink(r.album, r.artist));
     if (L.spotifyReady()) field(r, "spotify", () => L.spotifyAlbumLink(r.album, r.artist));
     field(r, "tracks", () => L.findTracks(r.album, r.artist));
+    field(r, "genre", async () => {
+      const g = await L.findGenre(r.album, r.artist);
+      if (g && g.year && !r.year) { r.year = g.year; await sql`update club.albums set year = ${g.year} where id = ${r.id} and year is null`; }
+      return g?.genre || "";
+    });
     field(r, "apple_artist", () => L.artistLink("apple", r.artist));
     if (L.spotifyReady()) field(r, "spotify_artist", () => L.artistLink("spotify", r.artist));
   }
@@ -294,7 +299,7 @@ async function getData(s: Session | null) {
   const [members, seasons, rows, ratings] = await Promise.all([
     loadMembers(), loadSeasons(),
     sql`select id, kind, to_char(week, 'YYYY-MM-DD') week, album, artist, year, picked_by, cover, spotify, apple,
-               spotify_artist, apple_artist, tracks from club.albums order by id`,
+               spotify_artist, apple_artist, tracks, genre from club.albums order by id`,
     sql`select album_id, member, score, fav, least, comment, rated_at from club.ratings`,
   ]);
   await fillLookups(rows);
@@ -317,7 +322,7 @@ async function getData(s: Session | null) {
       ratings: per((x) => x.score == null ? null : Number(x.score), null), fav, least,
       comments: per((x) => x.comment || "", ""),
       groupFav: share ? "" : groupSong(names.map((n) => fav[n])), groupLeast: share ? "" : groupSong(names.map((n) => least[n])),
-      tracks: r.tracks || [],
+      tracks: r.tracks || [], genre: r.genre || "",
       avg: nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null, count: nums.length,
       spotify: r.spotify || L.searchLink("spotify", r.album + " " + (r.artist || "")),
       apple: r.apple || L.searchLink("apple", r.album + " " + (r.artist || "")),
@@ -465,7 +470,7 @@ async function submitPick(s: Session, _member: unknown, album: unknown, artist: 
       if (!target) fail("You don't have another turn in the open weeks yet.");
     }
     await tx`update club.albums set album = ${p.album}, artist = ${p.artist}, year = ${p.year || null}, picked_by = ${s.member},
-               cover = ${httpsOrNull(cover)}, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null
+               cover = ${httpsOrNull(cover)}, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null
              where id = ${target.id}`;
     await tx`delete from club.kv where key like ${"miss|%|" + target.id}`;
     return { row: target.id, date: target.week, season: seasonOf(seasons, target.week) };
@@ -489,7 +494,7 @@ async function removePick(s: Session, row: unknown, freeWeek: unknown) {
     if (a.rated) fail(`Someone has already rated ${a.album}, so it can't be removed.`);
     if (a.week < today) fail("That Thursday has already passed.");
     await tx`update club.albums set album = null, artist = null, year = null, cover = null, spotify = null, apple = null,
-               spotify_artist = null, apple_artist = null, tracks = null
+               spotify_artist = null, apple_artist = null, tracks = null, genre = null
                ${freeWeek ? tx`, picked_by = null` : tx``}
              where id = ${id}`;
     await tx`delete from club.ratings where album_id = ${id}`;
@@ -533,7 +538,7 @@ async function submitShare(s: Session, album: unknown, artist: unknown, year: un
     await tx`insert into club.albums (id, kind, week, album, artist, year, picked_by, cover)
              values (${id}, 'share', ${pick.week}, ${p.album}, ${p.artist}, ${p.year || null}, ${s.member}, ${httpsOrNull(cover)})
              on conflict (id) do update set week = excluded.week, album = excluded.album, artist = excluded.artist, year = excluded.year,
-               picked_by = excluded.picked_by, cover = excluded.cover, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null`;
+               picked_by = excluded.picked_by, cover = excluded.cover, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null`;
     await tx`delete from club.kv where key like ${"miss|%|" + id}`;
     return { album: p.album, date: pick.week, row: id };
   });

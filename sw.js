@@ -1,7 +1,8 @@
 /* Club Music service worker: makes the app open fast and work offline.
- * Bump VERSION whenever index.html changes so phones pick up the new copy. */
-var VERSION = 'ad-v114';
-var SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+ * Bump VERSION whenever index.html, app.css or app.js changes so phones pick up the new copy,
+ * and use the same value in index.html's app.css?v= and app.js?v= links (a test checks they match). */
+var VERSION = 'ad-v115';
+var SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
   // cache: 'reload' skips the browser's own 10 minute copy, so a new version never saves a stale page.
