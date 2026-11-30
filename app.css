@@ -529,6 +529,11 @@
   .fctl button { flex: 1; min-height: 30px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; font: inherit; font-weight: 700; cursor: pointer; padding: 0; }
   .fctl button:disabled { opacity: .35; cursor: default; }
   .res:disabled { opacity: .55; cursor: default; }
+  #favRes .results { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 10px; }
+  #favRes .res .info { padding: 6px 7px 8px; }
+  #favRes .res .t1 { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #favRes .res .t2 { font-size: var(--t-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #favRes .res .tag { font-size: 9px; margin-top: 3px; }
 
   /* members + stats */
   .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }

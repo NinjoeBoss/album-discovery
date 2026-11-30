@@ -272,27 +272,29 @@ Deno.test("phone notifications: subscribe, prefs, chat, ratings, test, cron", as
   }
 });
 
-Deno.test("top 4 favorites: save, order, checks, shown to everyone", async () => {
-  assertEquals((await call("getData")).favorites.Jonathan, []);
-  const four = [
-    { album: "Yeezus", artist: "Kanye West", year: "2013", cover: "https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg" },
-    { album: "In Rainbows", artist: "Radiohead", year: "2007", cover: "https://evil.example.com/x.jpg" },
-    { album: "DAMN.", artist: "Kendrick Lamar", year: "", cover: "" },
-    { album: "Blurryface", artist: "Twenty One Pilots", year: "2015" },
-  ];
+Deno.test("top 4 favorites: only rated club albums, order, checks, shown to everyone", async () => {
+  const d0 = await call("getData");
+  assertEquals(d0.favorites.Jonathan, []);
+  const rated = d0.albums.filter((a: any) => a.count > 0);
+  const fav = (a: any) => ({ album: a.album, artist: a.artist, year: a.year, cover: "https://evil.example.com/x.jpg" });
+  const four = rated.slice(0, 4).map(fav);
   const saved = await call("setFavorites", [four]);
-  assertEquals(saved.map((x: any) => x.album), ["Yeezus", "In Rainbows", "DAMN.", "Blurryface"]);
-  assert(saved[0].cover.includes("mzstatic"), "apple cover kept");
-  assertEquals(saved[1].cover, "");
-  await assertRejects(() => call("setFavorites", [[...four, four[0]]]), Error, "up to 4");
-  await assertRejects(() => call("setFavorites", [[four[0], { ...four[0], album: "yeezus " }]]), Error, "already in your Top 4");
-  await assertRejects(() => call("setFavorites", [[{ album: "", artist: "x" }]]), Error, "album name");
+  assertEquals(saved.map((x: any) => x.album), four.map((x: any) => x.album));
+  assertEquals(saved[0].cover, "https://is1.mzstatic.com/c.jpg");   // the club's own cover, not the one sent
+  await assertRejects(() => call("setFavorites", [[{ album: "Yeezus", artist: "Kanye West" }]]), Error, "isn't a club album that's been rated");
+  const unrated = d0.albums.find((a: any) => a.count === 0) || d0.slots[0];
+  if (unrated?.album) await assertRejects(() => call("setFavorites", [[fav(unrated)]]), Error, "isn't a club album");
+  await assertRejects(() => call("setFavorites", [[...four, fav(rated[4])]]), Error, "up to 4");
+  await assertRejects(() => call("setFavorites", [[four[0], { ...four[0], album: four[0].album.toLowerCase() + " " }]]), Error, "already in your Top 4");
   await assertRejects(() => call("setFavorites", ["nope"]), Error, "list");
   const seen = await call("getData", [], LUKE);
   assertEquals(seen.favorites.Jonathan.length, 4);
   assertEquals(seen.favorites.Luke, []);
   await call("setFavorites", [[four[3], four[0]]]);
-  assertEquals((await call("getData")).favorites.Jonathan.map((x: any) => x.album), ["Blurryface", "Yeezus"]);
+  assertEquals((await call("getData")).favorites.Jonathan.map((x: any) => x.album), [four[3].album, four[0].album]);
+  // an old entry that isn't a rated club album is left out of getData
+  await sql`update club.members set favorites = ${sql.json([{ album: "Yeezus", artist: "Kanye West", year: "", cover: "" }, four[1]])} where name = 'Jonathan'`;
+  assertEquals((await call("getData")).favorites.Jonathan.map((x: any) => x.album), [four[1].album]);
 });
 
 Deno.test("songLinks, avatars, platform", async () => {

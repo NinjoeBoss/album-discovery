@@ -1772,10 +1772,10 @@ function openProfile() {
 
 /* ---------- member profiles and Top 4 ----------
  * Every member can pin their four favorite albums of all time to their profile, like
- * Letterboxd's four favorite films. Any album counts, not only club picks. Tap a member
+ * Letterboxd's four favorite films, chosen from albums the club has rated. Tap a member
  * (Stats > Members, or a name in an album's ratings) to see their profile. */
 var FAV_MAX = 4;
-var favState = { query: '', results: null, searching: false, manual: false, busy: false };
+var favState = { query: '', busy: false };
 var memberOpen = null; // whose profile is showing in the popup
 function favsOf(m) { return (D && D.favorites && D.favorites[m]) || []; }
 function favKey(album, artist) { return String(album || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + '|' + String(artist || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -1859,7 +1859,7 @@ function openFavEdit() {
   memberOpen = null;
   var list = favsOf(me), full = list.length >= FAV_MAX;
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button><div class="pr40"><div class="eyebrow">Your profile</div>' +
-    '<h2 class="mt4 mb6">Top 4 albums</h2><div class="t2">Your four favorite albums of all time. Anything counts, not just club picks. Everyone in the club sees these on your profile.</div></div>';
+    '<h2 class="mt4 mb6">Top 4 albums</h2><div class="t2">Your four favorites from the albums the club has rated. Everyone in the club sees these on your profile.</div></div>';
   h += '<div class="mt14 fedit">';
   for (var i = 0; i < FAV_MAX; i++) {
     var f = list[i];
@@ -1874,27 +1874,9 @@ function openFavEdit() {
   }
   h += '</div>';
   if (full) h += '<div class="mt10 t2">All four spots are filled. Remove one to add something else.</div>';
-  else if (favState.manual) {
-    h += '<div class="mt14 vstack"><input id="favAlbum" placeholder="Album" value="' + esc(favState.query) + '" autocomplete="off">' +
-      '<input id="favArtist" placeholder="Artist" autocomplete="off">' +
-      '<button class="btn primary" onclick="favManualAdd()">Add it</button>' +
-      '<button class="jself-c linkish" onclick="favState.manual=false;openFavEdit()">Back to search</button></div>';
-  } else {
-    h += '<div class="mt14 searchrow"><input type="search" id="favQ" placeholder="Search an album or artist" value="' + esc(favState.query) + '" onkeydown="if(event.key===\'Enter\')favSearch()" autocomplete="off">' +
-      '<button class="btn primary" onclick="favSearch()"' + (favState.searching ? ' disabled' : '') + '>' + (favState.searching ? 'Searching…' : 'Search') + '</button></div>';
-    if (favState.results) {
-      if (!favState.results.length) h += '<div class="note">No matches. Try adding the artist name, or type it in yourself below.</div>';
-      else {
-        var have = {}; list.forEach(function (x) { have[favKey(x.album, x.artist)] = 1; });
-        h += '<div class="results">' + favState.results.map(function (r, i) {
-          var in4 = have[favKey(r.album, r.artist)];
-          return '<button class="res" onclick="favAdd(' + i + ')"' + (in4 ? ' disabled' : '') + '>' + (r.cover ? '<img class="cover" src="' + esc(r.cover) + '" alt="">' : '<div class="cover"></div>') +
-            '<div class="info"><div class="t1">' + esc(r.album) + '</div><div class="t2">' + esc(r.artist) + (r.year ? ' · ' + esc(r.year) : '') + '</div>' +
-            (in4 ? '<span class="tag">In your Top 4</span>' : r.kind && r.kind !== 'Album' ? '<span class="tag">' + esc(r.kind) + '</span>' : '') + '</div></button>';
-        }).join('') + '</div>';
-      }
-    }
-    h += '<div class="mt12"><button class="linkish" onclick="favState.manual=true;openFavEdit()">Can\'t find it? Type it in yourself</button></div>';
+  else {
+    h += '<div class="mt14 searchrow"><input type="search" id="favQ" placeholder="Search albums the club has rated" value="' + esc(favState.query) + '" oninput="favFilter(this.value)" autocomplete="off"></div>' +
+      '<div id="favRes">' + favResults() + '</div>';
   }
   h += '<div class="msg" id="favMsg"></div><div class="mt16 actions"><button class="btn gold" onclick="favDone()">Done</button></div>';
   var sc = document.getElementById('scrim'), was = sc.classList.contains('on'), y = sc.scrollTop;
@@ -1902,16 +1884,30 @@ function openFavEdit() {
   openScrim();
   if (was) sc.scrollTop = y;
 }
-function favDone() { favState.query = ''; favState.results = null; favState.manual = false; openMember(rateState.member); }
+function favDone() { favState.query = ''; openMember(rateState.member); }
 function favError(t) { var el = document.getElementById('favMsg'); if (el) { el.className = 'msg err'; el.textContent = t; } }
-function favSearch() {
-  var q = ((document.getElementById('favQ') || {}).value || '').trim();
-  favState.query = q;
-  if (q.length < 2) { favError('Type at least two letters.'); return; }
-  favState.searching = true; openFavEdit();
-  api('searchAlbums', [q]).then(function (list) { favState.searching = false; favState.results = list || []; if (!memberOpen) openFavEdit(); },
-    function (e) { favState.searching = false; favState.results = null; openFavEdit(); favError(errText(e)); });
+/* Only albums the club has already rated (any score from anyone) can go in a Top 4. The server checks this too. */
+function favPool() {
+  var me = rateState.member;
+  return D.albums.concat(D.shared || []).filter(function (a) { return a.album && a.count > 0; }).sort(function (x, y) {
+    var mx = x.ratings[me], my = y.ratings[me];
+    return (my == null ? -1 : my) - (mx == null ? -1 : mx) || (y.avg || 0) - (x.avg || 0);
+  });
 }
+function favResults() {
+  var me = rateState.member, q = favKey(favState.query, '').replace(/\|$/, '');
+  var have = {}; favsOf(me).forEach(function (x) { have[favKey(x.album, x.artist)] = 1; });
+  var pool = favPool().filter(function (a) { return !q || favKey(a.album + ' ' + a.artist, '').indexOf(q) >= 0; });
+  if (!pool.length) return '<div class="note">' + (q ? 'No rated club album matches that.' : 'Nothing has been rated yet.') + '</div>';
+  return '<div class="results">' + pool.map(function (a) {
+    var in4 = have[favKey(a.album, a.artist)], mine = a.ratings[me];
+    var tag = in4 ? 'In your Top 4' : mine != null ? 'You gave it ' + num(mine) : veiled(a) ? 'You haven\'t rated it' : 'Group ' + fmt(a.avg);
+    return '<button class="res" onclick="favAdd(' + a.row + ')"' + (in4 ? ' disabled' : '') + '>' + img(a, 'cover') +
+      '<div class="info"><div class="t1">' + esc(a.album) + '</div><div class="t2">' + esc(a.artist) + (a.year ? ' · ' + esc(a.year) : '') + '</div>' +
+      '<span class="tag">' + tag + '</span></div></button>';
+  }).join('') + '</div>';
+}
+function favFilter(v) { favState.query = v; var el = document.getElementById('favRes'); if (el) el.innerHTML = favResults(); }
 /* Saves the new list. The screen updates right away and goes back if the server says no. */
 function favSave(next, done) {
   var me = rateState.member, before = favsOf(me).slice();
@@ -1932,19 +1928,12 @@ function favSave(next, done) {
     if (document.querySelector('#modal .fedit')) { openFavEdit(); favError(errText(e)); } else toast(e.message);
   });
 }
-function favAdd(i) {
-  var r = favState.results && favState.results[i], list = favsOf(rateState.member);
-  if (!r || list.length >= FAV_MAX) return;
-  favSave(list.concat([{ album: r.album, artist: r.artist, year: r.year || '', cover: r.cover || '' }]), function () {
-    if (favsOf(rateState.member).length >= FAV_MAX) { favState.results = null; favState.query = ''; }
+function favAdd(row) {
+  var a = albumByRow(row), list = favsOf(rateState.member);
+  if (!a || !a.count || list.length >= FAV_MAX) return;
+  favSave(list.concat([{ album: a.album, artist: a.artist, year: a.year || '', cover: a.cover || '' }]), function () {
+    if (favsOf(rateState.member).length >= FAV_MAX) favState.query = '';
   });
-}
-function favManualAdd() {
-  var al = ((document.getElementById('favAlbum') || {}).value || '').trim(), ar = ((document.getElementById('favArtist') || {}).value || '').trim();
-  if (!al || !ar) { favError('Fill in both the album and the artist.'); return; }
-  favState.query = '';
-  favState.manual = false;
-  favSave(favsOf(rateState.member).concat([{ album: al, artist: ar, year: '', cover: '' }]));
 }
 function favRemove(i) { var l = favsOf(rateState.member).slice(); l.splice(i, 1); favSave(l); }
 function favMove(i, d) {

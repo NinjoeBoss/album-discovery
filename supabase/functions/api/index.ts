@@ -75,17 +75,26 @@ const coverOrEmpty = (u: unknown) => {
   return /^https:\/\/[a-z0-9.-]+\.(mzstatic\.com|scdn\.co|spotifycdn\.com)\/[^\s"'<>]+$/i.test(v) && v.length <= 500 ? v : "";
 };
 const FAVORITES_MAX = 4;
-/** Saves a member's Top 4: an ordered list of up to four albums, no repeats. Returns the cleaned list. */
+/** Albums the club has rated (at least one score), keyed by normalized album + artist. Top 4s come only from these. */
+async function ratedClubAlbums() {
+  const rows = await sql`select album, artist, year, cover from club.albums a
+                          where album is not null and exists (select 1 from club.ratings r where r.album_id = a.id and r.score is not null)`;
+  return new Map(rows.map((r) => [normName(r.album) + "|" + normName(r.artist), r]));
+}
+/** Saves a member's Top 4: an ordered list of up to four club albums that have been rated, no repeats. Returns the saved list. */
 async function setFavorites(s: Session, list: unknown) {
   if (!Array.isArray(list)) fail("Send a list of albums.");
   const arr = list as any[];
   if (arr.length > FAVORITES_MAX) fail(`Pick up to ${FAVORITES_MAX} albums.`);
+  const pool = await ratedClubAlbums();
   const out: { album: string; artist: string; year: string; cover: string }[] = [];
   for (const x of arr) {
     if (!x || typeof x !== "object") fail("Each favorite needs an album and artist.");
-    const p = checkAlbumInput(x.album, x.artist, x.year);
-    if (out.some((o) => normName(o.album) === normName(p.album) && normName(o.artist) === normName(p.artist))) fail(`${p.album} is already in your Top ${FAVORITES_MAX}.`);
-    out.push({ ...p, cover: coverOrEmpty(x.cover) });
+    const key = normName(x.album) + "|" + normName(x.artist);
+    const a = pool.get(key)!;
+    if (!pool.has(key)) fail(`${clean(x.album) || "That album"} isn't a club album that's been rated yet.`);
+    if (out.some((o) => normName(o.album) + "|" + normName(o.artist) === key)) fail(`${a.album} is already in your Top ${FAVORITES_MAX}.`);
+    out.push({ album: a.album, artist: a.artist || "", year: a.year || "", cover: coverOrEmpty(a.cover) });
   }
   await rateLimit("favs|" + s.member, 60, 600, "That's a lot of changes. Try again in a few minutes.");
   await sql`update club.members set favorites = ${sql.json(out)} where name = ${s.member}`;
@@ -369,7 +378,9 @@ async function getData(s: Session | null) {
   const me = s ? members.find((m) => m.name === s.member) : null;
   const [mp] = s ? await sql`select push_prefs from club.members where name = ${s.member}` : [];
   const favRows = await sql`select name, favorites from club.members`;
-  const favorites = Object.fromEntries(names.map((n) => [n, (favRows.find((r) => r.name === n)?.favorites || []).slice(0, FAVORITES_MAX)]));
+  const rated = new Set(rows.filter((r) => r.album && ratings.some((x) => x.album_id === r.id && x.score != null)).map((r) => normName(r.album) + "|" + normName(r.artist)));
+  const favorites = Object.fromEntries(names.map((n) => [n, (favRows.find((r) => r.name === n)?.favorites || [])
+    .filter((f: any) => rated.has(normName(f.album) + "|" + normName(f.artist))).slice(0, FAVORITES_MAX)]));
   return {
     season: seasonOf(seasons, today), currentSeason: seasonOf(seasons, today),
     seasons: seasons.map((x) => ({ name: x.name, start: x.start, count: perSeason[x.name] || 0 })),
