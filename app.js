@@ -1067,7 +1067,7 @@ function runShareSearch() {
 }
 function chooseShare(i) {
   var r = shareState.results[i];
-  shareState.picked = { album: r.album, artist: r.artist, year: r.year, cover: r.cover, kind: r.kind };
+  shareState.picked = { album: r.album, artist: r.artist, year: r.year, cover: r.cover, kind: r.kind, id: r.id || null };
   show('add');
 }
 function manualShare() { shareState.picked = { album: shareState.query, artist: '', year: '', cover: '', kind: '' }; show('add'); }
@@ -1088,7 +1088,7 @@ function saveShare(pickRow) {
       confetti();
     })
     .withFailureHandler(function (e) { btn.disabled = false; btn.textContent = 'Try again'; shareError(errText(e)); })
-    .submitShare(p.album, p.artist, p.year, p.cover, pickRow, shareState.changeRow);
+    .submitShare(p.album, p.artist, p.year, p.cover, pickRow, shareState.changeRow, p.id || null);
 }
 function confirmRemoveShare(row) {
   var a = albumByRow(row); if (!a) return;
@@ -3218,7 +3218,7 @@ function runSearch() {
 }
 function choose(i) {
   var r = addState.results[i];
-  addState.picked = { album: r.album, artist: r.artist, year: r.year, cover: r.cover, kind: r.kind };
+  addState.picked = { album: r.album, artist: r.artist, year: r.year, cover: r.cover, kind: r.kind, id: r.id || null };
   show('add');
 }
 function manual() { addState.picked = { album: addState.query, artist: '', year: '', cover: '', kind: '' }; show('add'); }
@@ -3239,7 +3239,7 @@ function savePick() {
       confetti();
     })
     .withFailureHandler(function (e) { btn.disabled = false; btn.textContent = 'Try again'; addError(errText(e)); })
-    .submitPick(who, p.album, p.artist, p.year, p.cover, addState.changeRow);
+    .submitPick(who, p.album, p.artist, p.year, p.cover, addState.changeRow, p.id || null);
 }
 
 document.getElementById('nav').addEventListener('click', function (e) { if (e.target.dataset.v && D) show(e.target.dataset.v); });

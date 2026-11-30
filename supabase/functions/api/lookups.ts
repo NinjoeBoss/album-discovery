@@ -124,7 +124,7 @@ export async function searchAlbums(query: string) {
     seen.add(key);
     out.push({
       album: name, artist: String(it.artistName || ""), year: String(it.releaseDate || "").slice(0, 4),
-      cover: it.artworkUrl100 ? big(it.artworkUrl100) : "", tracks: it.trackCount || 0, kind,
+      cover: it.artworkUrl100 ? big(it.artworkUrl100) : "", tracks: it.trackCount || 0, kind, id: Number(it.collectionId) || 0,
       _base: baseTitle(raw) + "|" + norm(it.artistName), _i: i,
     });
   });
@@ -180,24 +180,108 @@ export async function findGenre(album: string, artist: string): Promise<{ genre:
 }
 
 /* ---------- tracklist ---------- */
+// Every song list is checked before it is saved (see checkedTracks). Rules learned the hard way:
+// never take the edition with the most songs (The Mollusk picked up a 70+ song release), and never
+// take a release whose title only starts with the album's (Swimming picked up "Swimming In Circles",
+// the box set of Swimming + Circles).
 
-export async function findTracks(album: string, artist: string): Promise<string[]> {
-  const results = (await itunes(`search?entity=album&limit=25&country=us&term=${encodeURIComponent(album + " " + (artist || ""))}`)).results || [];
-  let pick = bestMatch(results, album, artist, { explicit: false, extras: EXTRAS_TRACKS });
-  if (!pick && artist) {
-    const by = (await itunes(`search?entity=album&attribute=artistTerm&limit=100&country=us&term=${encodeURIComponent(artist)}`)).results || [];
-    pick = bestMatch(by, album, artist, { explicit: false, extras: EXTRAS_TRACKS });
-  }
-  if (!pick) return [];
-  const songs = ((await itunes(`lookup?entity=song&limit=200&country=us&id=${pick.collectionId}`)).results || [])
+/** Words that mean a release bundles several albums instead of being the album. */
+const BUNDLE = /\b(box set|boxset|collection|anthology|trilogy|discography|the complete|albums|essentials|greatest hits|best of)\b/;
+
+/** Is this Apple release the album itself? Same title once notes like "(Deluxe)" or " - EP" are taken off. */
+export function sameTitle(release: string, album: string) {
+  const r = baseTitle(release), a = baseTitle(album);
+  return (!!a && r === a) || (!!norm(album) && norm(release) === norm(album));
+}
+
+function sameArtist(apple: string, artist: string) {
+  const a = norm(apple), b = norm(artist);
+  if (!b) return true;
+  if (!a) return false;
+  return a.includes(b) || b.includes(a) || artistNames(artist).some((n) => a.includes(norm(n))) || artistNames(apple).some((n) => b.includes(norm(n)));
+}
+
+/** Why this release's song list can't be used for the album, or "" when it passes. */
+export function tracklistProblem(release: Item, songs: Item[], album: string, artist: string): string {
+  const name = String(release?.collectionName || "");
+  if (!sameTitle(name, album)) return `"${name}" is a different title`;
+  if (!sameArtist(release.artistName, artist)) return `"${name}" is by ${release.artistName}`;
+  if (BUNDLE.test(norm(name)) && !BUNDLE.test(norm(album))) return `"${name}" is a bundle of albums`;
+  if (!songs.length) return `"${name}" came back with no songs`;
+  const want = Number(release.trackCount) || 0;
+  if (want && songs.length !== want) return `"${name}" came back with ${songs.length} of its ${want} songs`;
+  return "";
+}
+
+/** Apple releases that could be the album, best first: exact title, then the plain edition, then explicit. Never by song count. */
+export function trackCandidates(items: Item[], album: string, artist: string): Item[] {
+  const a = norm(album);
+  const extrasOk = EXTRAS_TRACKS.test(a);
+  const seen = new Set<number>();
+  return items
+    .filter((it) => it.collectionId && it.wrapperType !== "track" && sameTitle(it.collectionName, album) && sameArtist(it.artistName, artist)
+      && !(BUNDLE.test(norm(it.collectionName)) && !BUNDLE.test(a)) && !seen.has(it.collectionId) && seen.add(it.collectionId))
+    .map((it, i) => ({ it, i, k: [norm(it.collectionName) === a ? 0 : 1, !extrasOk && EXTRAS_TRACKS.test(norm(it.collectionName)) ? 1 : 0, -explicitBonus(it)] }))
+    .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.k[2] - y.k[2] || x.i - y.i)
+    .map((x) => x.it);
+}
+
+async function releaseSongs(id: number) {
+  const res = (await itunes(`lookup?entity=song&limit=200&country=us&id=${id}`)).results || [];
+  const release = res.find((r: Item) => r.wrapperType === "collection") || null;
+  const songs = res
     .filter((r: Item) => r.wrapperType === "track" && r.kind === "song")
     .sort((a: Item, b: Item) => (a.discNumber - b.discNumber) || (a.trackNumber - b.trackNumber));
+  return { release, songs };
+}
+
+const songNames = (songs: Item[]) => {
   const out: string[] = [];
   for (const s of songs) {
     const n = String(s.trackName || "").trim();
     if (n && !out.includes(n)) out.push(n);
   }
   return out;
+};
+
+export type TrackCheck = { ok: boolean; tracks: string[]; id?: number; release?: string; why?: string };
+
+/**
+ * The album's song list, checked: it comes from the exact Apple edition the member tapped when adding the
+ * album (appleId) when there is one, and is only used when the release has the same title and artist, is not
+ * a bundle of albums, and every one of its songs came back. Otherwise ok is false, tracks is empty and why
+ * says what failed, so a wrong list is never saved.
+ */
+export async function checkedTracks(album: string, artist: string, appleId?: number | null): Promise<TrackCheck> {
+  const problems: string[] = [];
+  const tried = new Set<number>();
+  const tryRelease = async (id: number): Promise<TrackCheck | null> => {
+    if (tried.has(id)) return null;
+    tried.add(id);
+    const { release, songs } = await releaseSongs(id);
+    if (!release) { problems.push(`Apple has no album ${id}`); return null; }
+    const why = tracklistProblem(release, songs, album, artist);
+    if (why) { problems.push(why); return null; }
+    return { ok: true, tracks: songNames(songs), id, release: String(release.collectionName) };
+  };
+
+  if (appleId && Number(appleId) > 0) {
+    const hit = await tryRelease(Number(appleId));
+    if (hit) return hit;
+  }
+  const results = (await itunes(`search?entity=album&limit=25&country=us&term=${encodeURIComponent(album + " " + (artist || ""))}`)).results || [];
+  let cands = trackCandidates(results, album, artist);
+  if (!cands.length && artist) cands = trackCandidates(await artistAlbums(artist), album, artist);
+  for (const c of cands.slice(0, 3)) {
+    const hit = await tryRelease(c.collectionId);
+    if (hit) return hit;
+  }
+  return { ok: false, tracks: [], why: problems.join("; ") || `Apple has no album called "${album}" by ${artist || "that artist"}` };
+}
+
+/** Song list for an album (checked; empty when no edition passes). */
+export async function findTracks(album: string, artist: string, appleId?: number | null): Promise<string[]> {
+  return (await checkedTracks(album, artist, appleId)).tracks;
 }
 
 /* ---------- Spotify ---------- */
