@@ -1,11 +1,11 @@
 # Uploads apps-script/ into the Apps Script project and publishes a new version
-# of the "Github" deployment (the app's data link, so its URL never changes).
-# Runs on every push to main that changes a file in apps-script/.
+# of the "Github" deployment. Since the move to Supabase (Nov 2026) the only job
+# left there is the mailer that sends sign in codes from Jonathan's Gmail
+# (Mailer.gs). Runs on every push to main that changes a file in apps-script/.
 #
-# Members.gs and Avatars.html are private, so they come from the MEMBERS_GS and
-# AVATARS_HTML secrets instead of the public repo. SpotifyKeys.gs is built from
-# the optional SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET secrets, and KlipyKey.gs
-# (GIF search in the chat) from the optional KLIPY_API_KEY secret.
+# Members.gs is private, so it comes from the MEMBERS_GS secret instead of the
+# public repo. MailerSecret.gs is derived from SUPABASE_DB_PASSWORD so this job and
+# "Deploy to Supabase" agree without another secret.
 #
 # Safety: clasp replaces the whole project, so this stops without uploading if
 # the live project has a file that isn't in apps-script/ (for example something
@@ -14,11 +14,6 @@ name: Deploy to Apps Script
 
 on:
   workflow_dispatch:
-    inputs:
-      migrate:
-        description: 'Also copy all club data into Supabase (replaces what is there) and compare old vs new'
-        type: boolean
-        default: false
   push:
     branches: [main]
     paths:
@@ -33,7 +28,7 @@ concurrency:
 
 env:
   SCRIPT_ID: 1JfGmMbyMc9Gc1eBPo6c4g3_ZmX1ezRNam3AC7O5F5tE-7xuuokXmOYC4
-  # The "Github" deployment, the /exec link in config.js
+  # The "Github" deployment; Deploy to Supabase points MAILER_URL at it
   DEPLOYMENT_ID: AKfycbwJQcPMYR2FfdVh-AwIXo_dT0t_V1PR92nCaxjux-Z2akJMAu0Q1io6CtaSk2xhWr7_
 
 jobs:
@@ -59,76 +54,24 @@ jobs:
       - name: Put the files together
         env:
           MEMBERS_GS: ${{ secrets.MEMBERS_GS }}
-          AVATARS_HTML: ${{ secrets.AVATARS_HTML }}
-          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
-          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
-          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           if [ -z "$MEMBERS_GS" ]; then echo "The MEMBERS_GS secret is missing."; exit 1; fi
-          if [ -z "$AVATARS_HTML" ]; then echo "The AVATARS_HTML secret is missing."; exit 1; fi
+          if [ -z "$SUPABASE_DB_PASSWORD" ]; then echo "The SUPABASE_DB_PASSWORD secret is missing (the mailer secret comes from it)."; exit 1; fi
           mkdir -p /tmp/push
           for f in apps-script/*; do
             [ -f "$f" ] || continue
             case "$(basename "$f")" in
-              FILES.txt|*.example.gs|members*|Members*|avatars*|Avatars*|spotifykeys*|SpotifyKeys*|facepoints*|FacePoints*|checktoken*|CheckToken*|klipykey*|KlipyKey*|mailersecret*|MailerSecret*) ;;
+              FILES.txt|*.example.gs|members*|Members*|mailersecret*|MailerSecret*) ;;
               *) cp "$f" /tmp/push/ ;;
             esac
           done
           printf '%s\n' "$MEMBERS_GS" > /tmp/push/Members.gs
-          printf '%s\n' "$AVATARS_HTML" > /tmp/push/Avatars.html
-          if [ -n "$SPOTIFY_CLIENT_ID" ] && [ -n "$SPOTIFY_CLIENT_SECRET" ]; then
-            id=$(printf '%s' "$SPOTIFY_CLIENT_ID" | tr -d '[:space:]"\\')
-            sec=$(printf '%s' "$SPOTIFY_CLIENT_SECRET" | tr -d '[:space:]"\\')
-            printf '// Private: written by the deploy job from GitHub secrets. Not in the repo.\nvar AD_SPOTIFY_KEYS = { id: "%s", secret: "%s" };\n' "$id" "$sec" > /tmp/push/SpotifyKeys.gs
-            echo "Spotify keys: added from secrets"
-          else
-            echo "Spotify keys: no SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET secrets, skipping"
-          fi
-          # KLIPY key for GIF search in the chat. Always written (empty without the secret), so the
-          # app just says GIFs aren't set up yet instead of breaking.
-          klipy=$(printf '%s' "$KLIPY_API_KEY" | tr -d '[:space:]"\\')
-          if [ -n "$klipy" ]; then echo "::add-mask::$klipy"; echo "KLIPY_KEY=$klipy" >> "$GITHUB_ENV"; echo "KLIPY key: added from secrets"; else echo "KLIPY key: no KLIPY_API_KEY secret, GIFs stay off"; fi
-          printf '// Private: written by the deploy job from GitHub secrets. Not in the repo.\nvar AD_KLIPY_KEY = "%s";\n' "$klipy" > /tmp/push/KlipyKey.gs
-          # Deploy check token: new and random every run, uploaded only to Apps Script
-          # (never committed, never printed). The ?check= links refuse anything else.
-          token=$(openssl rand -hex 24)
-          echo "::add-mask::$token"
-          echo "CHECK_TOKEN=$token" >> "$GITHUB_ENV"
-          printf '// Private: written by the deploy job each run. Not in the repo.\nvar AD_CHECK_TOKEN = "%s";\n' "$token" > /tmp/push/CheckToken.gs
-          # Mailer secret: lets the Supabase server send sign in codes through this script.
-          # Derived from SUPABASE_DB_PASSWORD so both deploy jobs agree without another secret.
-          mailer=""
-          if [ -n "$SUPABASE_DB_PASSWORD" ]; then mailer=$(printf 'club-music-mailer|%s' "$SUPABASE_DB_PASSWORD" | sha256sum | cut -c1-64); echo "::add-mask::$mailer"; fi
+          mailer=$(printf 'club-music-mailer|%s' "$SUPABASE_DB_PASSWORD" | sha256sum | cut -c1-64)
+          echo "::add-mask::$mailer"
           printf '// Private: written by the deploy job from GitHub secrets. Not in the repo.\nvar AD_MAILER_SECRET = "%s";\n' "$mailer" > /tmp/push/MailerSecret.gs
           grep -q 'AD_MEMBER_EMAILS' /tmp/push/Members.gs || { echo "MEMBERS_GS doesn't look like Members.gs (no AD_MEMBER_EMAILS)."; exit 1; }
-          grep -q 'AVATARS' /tmp/push/Avatars.html || { echo "AVATARS_HTML doesn't look like the Avatars file (no AVATARS)."; exit 1; }
           echo "Uploading:"; ls -1 /tmp/push
-
-      # Face points: finds each member's eyes and mouth on their club photo so the
-      # app can draw filters (the Procrastinator's tears) in the right spot. Only the
-      # positions go into FacePoints.gs; the photos stay private. If anything here
-      # fails, an empty FacePoints.gs is uploaded and the app uses its default spots.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Find faces in the club photos
-        run: |
-          set +e
-          ok=0
-          # MediaPipe's native library needs the EGL / GLES libraries, which the runner doesn't have
-          sudo apt-get install -y -qq libegl1 libgles2 > /dev/null \
-            && pip install -q mediapipe==1.2.2 pillow numpy \
-            && curl -sSfL --max-time 120 -o /tmp/face_landmarker.task \
-              https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task \
-            && python .github/scripts/face_points.py /tmp/push/Avatars.html /tmp/face_landmarker.task /tmp/push/FacePoints.gs \
-            && ok=1
-          if [ "$ok" != 1 ] || ! grep -q 'AD_FACE_POINTS' /tmp/push/FacePoints.gs; then
-            echo "::warning title=Face points::Face detection didn't run; uploading empty face points (app uses default spots)."
-            printf '/** Written by the deploy job. Face detection did not run this time. */\nvar AD_FACE_POINTS = {};\n' > /tmp/push/FacePoints.gs
-          fi
-          cat /tmp/push/FacePoints.gs | tail -1 | cut -c1-400
 
       - name: Check nothing in the live project would be lost
         run: |
@@ -136,10 +79,11 @@ jobs:
           printf '{"scriptId":"%s","rootDir":".","fileExtension":"gs","scriptExtensions":[".gs"],"htmlExtensions":[".html"],"jsonExtensions":[".json"]}' "$SCRIPT_ID" > .clasp.json
           clasp pull > /dev/null
           missing=""
-          # Files deleted on purpose from the repo; the upload removes them from the live project too.
-          retired=" Index.html "
+          # Files deleted on purpose from the repo (the old sheet app, retired Nov 30, 2026);
+          # the upload removes them from the live project too.
+          retired=" Index.html WebApp.gs Api.gs Chat.gs Shares.gs Tracklists.gs CommentOfTheDay.gs Album Links.gs Cover Art.gs Migrate.gs Avatars.html FacePoints.gs SpotifyKeys.gs KlipyKey.gs CheckToken.gs "
           for f in *; do
-            case "$f" in SpotifyKeys*|CheckToken*|KlipyKey*|MailerSecret*) continue ;; esac
+            case "$f" in MailerSecret*) continue ;; esac
             case "$retired" in *" $f "*) echo "  $f (retired, will be removed)"; continue ;; esac
             [ -e "/tmp/push/$f" ] || missing="$missing\n  $f"
           done
@@ -166,86 +110,15 @@ jobs:
             || clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "$desc"
           clasp list-deployments 2>/dev/null | grep "$DEPLOYMENT_ID" || clasp deployments | grep "$DEPLOYMENT_ID"
 
-      - name: Check the Spotify link lookup
+      # The mailer must answer, and refuse a wrong secret. A script error anywhere in
+      # the project (Members.gs included) would show up here instead of at sign in.
+      - name: Check the mailer
         run: |
           sleep 5
-          probe="&token=$CHECK_TOKEN"
-          if [ -s apps-script/.spotify-probe ]; then
-            probe="$probe&$(head -1 apps-script/.spotify-probe)"
-          fi
-          status=$(curl -sSL --max-time 90 "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec?check=spotify$probe" | head -c 3000 | tr '\n\r' '  ')
-          echo "$status"
-          case "$status" in
-            "Spotify: working"*) echo "::notice title=Spotify check::$status" ;;
-            "Spotify: keys not set"*) echo "::warning title=Spotify check::$status" ;;
-            *) echo "::error title=Spotify check::$status"; exit 1 ;;
-          esac
-          # Cover check: one annotation per album, then test that each cover URL really loads.
-          curl -sSL --max-time 120 "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec?check=covers&token=$CHECK_TOKEN" > covers.txt || true
-          while IFS= read -r line; do
-            url=$(echo "$line" | awk -F' [|] ' '{ if ($3 != "-") print $3; else print $4 }')
-            code="-"
-            case "$url" in https://*) code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url") ;; esac
-            echo "::notice title=Cover::$line | http $code"
-          done < covers.txt
-
-      # Explicit check: which album links are the clean (censored) copy. Lines marked
-      # (sheet) are links typed into the sheet; those have to be changed there.
-      - name: Check album links are the explicit versions
-        run: |
-          curl -sSL --max-time 300 "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec?check=explicit&token=$CHECK_TOKEN" > explicit.txt || true
-          while IFS= read -r line; do
-            case "$line" in
-              *"apple: clean"*|*"spotify: explicit"*"(sheet) -> "*) echo "::warning title=Clean link in sheet::$line" ;;
-              *) echo "::notice title=Explicit::$line" ;;
-            esac
-          done < explicit.txt
-
-      # GIF check: asks KLIPY for one trending GIF with the saved key (the key itself is masked).
-      - name: Check GIF search (KLIPY)
-        run: |
-          if [ -z "$KLIPY_KEY" ]; then echo "::warning title=GIF check::No KLIPY_API_KEY secret yet, so GIFs are off in the chat."; exit 0; fi
-          body=$(curl -sS --max-time 30 "https://api.klipy.com/v2/featured?key=$KLIPY_KEY&limit=1&media_filter=tinygif,mediumgif,gif&contentfilter=low&locale=en_US" || true)
-          info=$(printf '%s' "$body" | python3 -c '
-          import json, sys, urllib.parse
-          try:
-              d = json.load(sys.stdin)
-              r = d["results"][0]["media_formats"]
-              parts = []
-              for k in ("tinygif", "mediumgif", "gif"):
-                  if k in r:
-                      parts.append("%s %s %s" % (k, urllib.parse.urlparse(r[k]["url"]).hostname, r[k].get("dims")))
-              print("working: " + "; ".join(parts))
-          except Exception as e:
-              print("problem: " + str(e))
-          ')
-          case "$info" in
-            working*) echo "::notice title=GIF check::KLIPY $info" ;;
-            *) echo "::error title=GIF check::KLIPY $info :: $(printf '%s' "$body" | head -c 300 | tr '\n\r' '  ')"; exit 1 ;;
-          esac
-
-      # ---------- Moving to Supabase (only when run by hand with "migrate" ticked) ----------
-      # Exports everything from the sheet and Apps Script properties, loads it into the
-      # Supabase database, then compares the new server's answer with the old one.
-      # Nothing personal is printed: the export stays in a temp file and is deleted.
-      - uses: denoland/setup-deno@v2
-        if: ${{ inputs.migrate }}
-        with:
-          deno-version: v2.x
-
-      - name: Copy the data into Supabase and compare
-        if: ${{ inputs.migrate }}
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: |
-          set -euo pipefail
-          db_url=$(bash .github/scripts/supabase_db_url.sh)
-          echo "::add-mask::$db_url"
-          umask 077
-          curl -sSL --max-time 300 "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec?check=export&token=$CHECK_TOKEN" > /tmp/export.json
-          python3 -c 'import json; d=json.load(open("/tmp/export.json")); print("Export:", len(d["rows"]), "weeks,", len(d["data"]["albums"]), "albums,", len(d["data"]["shared"]), "shares,", len(d["chat"]), "chat messages,", len(d["sessions"]), "sign ins")'
-          DB_URL="$db_url" deno run -A supabase/scripts/import.ts /tmp/export.json /tmp/push/Members.gs /tmp/push/Avatars.html /tmp/push/FacePoints.gs
-          CLUB_TEST=1 DB_URL="$db_url" deno run -A supabase/scripts/compare.ts /tmp/export.json
-          rm -f /tmp/export.json
+          url="https://script.google.com/macros/s/$DEPLOYMENT_ID/exec"
+          up=$(curl -sSL --max-time 60 "$url" | head -c 300)
+          echo "GET: $up"
+          case "$up" in "Club Music mailer: up"*) ;; *) echo "::error title=Mailer::The mailer didn't answer: $up"; exit 1 ;; esac
+          no=$(curl -sSL --max-time 60 -H 'Content-Type: text/plain' -d '{"action":"mail","secret":"wrong","to":"x@example.com"}' "$url" | head -c 300)
+          echo "POST: $no"
+          case "$no" in *'"Not allowed."'*) echo "::notice title=Mailer::Up, and it refuses a wrong secret." ;; *) echo "::error title=Mailer::Unexpected answer: $no"; exit 1 ;; esac

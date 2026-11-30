@@ -1,13 +1,6 @@
-# Every file in the live Apps Script project (pulled 2026-11-05)
-# Members* and Avatars* exist in Apps Script but are kept out of this public repo.
-Album Links.gs
-Api.gs
-Avatars.html
-Chat.gs
-CommentOfTheDay.gs
-Cover Art.gs
+# Every file in the live Apps Script project (updated 2026-11-30)
+# Members.gs and MailerSecret.gs exist in Apps Script but are kept out of this public repo.
+Mailer.gs
 Members.gs
-Shares.gs
-Tracklists.gs
-WebApp.gs
+MailerSecret.gs
 appsscript.json
