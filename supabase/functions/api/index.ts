@@ -69,6 +69,28 @@ function checkAlbumInput(album: unknown, artist: unknown, year: unknown) {
   if (y && !(/^\d{4}$/.test(y) && +y >= 1900 && +y <= 2030)) fail("Year should look like 1997.");
   return { album: a, artist: ar, year: y };
 }
+/** Cover art only from Apple's or Spotify's image hosts, so a profile can't load pictures from anywhere else. */
+const coverOrEmpty = (u: unknown) => {
+  const v = String(u || "").trim();
+  return /^https:\/\/[a-z0-9.-]+\.(mzstatic\.com|scdn\.co|spotifycdn\.com)\/[^\s"'<>]+$/i.test(v) && v.length <= 500 ? v : "";
+};
+const FAVORITES_MAX = 4;
+/** Saves a member's Top 4: an ordered list of up to four albums, no repeats. Returns the cleaned list. */
+async function setFavorites(s: Session, list: unknown) {
+  if (!Array.isArray(list)) fail("Send a list of albums.");
+  const arr = list as any[];
+  if (arr.length > FAVORITES_MAX) fail(`Pick up to ${FAVORITES_MAX} albums.`);
+  const out: { album: string; artist: string; year: string; cover: string }[] = [];
+  for (const x of arr) {
+    if (!x || typeof x !== "object") fail("Each favorite needs an album and artist.");
+    const p = checkAlbumInput(x.album, x.artist, x.year);
+    if (out.some((o) => normName(o.album) === normName(p.album) && normName(o.artist) === normName(p.artist))) fail(`${p.album} is already in your Top ${FAVORITES_MAX}.`);
+    out.push({ ...p, cover: coverOrEmpty(x.cover) });
+  }
+  await rateLimit("favs|" + s.member, 60, 600, "That's a lot of changes. Try again in a few minutes.");
+  await sql`update club.members set favorites = ${sql.json(out)} where name = ${s.member}`;
+  return out;
+}
 const httpsOrNull = (u: unknown) => /^https:\/\//.test(String(u || "")) ? String(u).slice(0, 500) : null;
 
 /** Runs fn inside one transaction that holds the club write lock (same role as Apps Script's LockService). */
@@ -346,6 +368,8 @@ async function getData(s: Session | null) {
 
   const me = s ? members.find((m) => m.name === s.member) : null;
   const [mp] = s ? await sql`select push_prefs from club.members where name = ${s.member}` : [];
+  const favRows = await sql`select name, favorites from club.members`;
+  const favorites = Object.fromEntries(names.map((n) => [n, (favRows.find((r) => r.name === n)?.favorites || []).slice(0, FAVORITES_MAX)]));
   return {
     season: seasonOf(seasons, today), currentSeason: seasonOf(seasons, today),
     seasons: seasons.map((x) => ({ name: x.name, start: x.start, count: perSeason[x.name] || 0 })),
@@ -356,6 +380,7 @@ async function getData(s: Session | null) {
     shareDays: SHARE_DAYS,
     slots, turn: slots.length ? slots[0].turn : "",
     rotation: rot, commentMax: COMMENT_MAX,
+    favorites,
     waitAlbum: await waitAlbum(),
     today,
   };
@@ -808,7 +833,7 @@ async function pushCron(secretArg: unknown) {
 
 /* ---------- dispatch ---------- */
 
-const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform"]);
+const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites"]);
 let liveMarked = false;
 
 async function dispatch(req: any) {
@@ -855,6 +880,7 @@ async function dispatch(req: any) {
       await sql`update club.members set platform = ${p} where name = ${s.member}`;
       return p;
     }
+    case "setFavorites": return setFavorites(s, a[0]);
     case "songLinks": return songLinks(a[0], a[1], a[2]);
     case "previews": return previews(a[0]);
     case "appKey": return appKey(s);

@@ -272,6 +272,29 @@ Deno.test("phone notifications: subscribe, prefs, chat, ratings, test, cron", as
   }
 });
 
+Deno.test("top 4 favorites: save, order, checks, shown to everyone", async () => {
+  assertEquals((await call("getData")).favorites.Jonathan, []);
+  const four = [
+    { album: "Yeezus", artist: "Kanye West", year: "2013", cover: "https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg" },
+    { album: "In Rainbows", artist: "Radiohead", year: "2007", cover: "https://evil.example.com/x.jpg" },
+    { album: "DAMN.", artist: "Kendrick Lamar", year: "", cover: "" },
+    { album: "Blurryface", artist: "Twenty One Pilots", year: "2015" },
+  ];
+  const saved = await call("setFavorites", [four]);
+  assertEquals(saved.map((x: any) => x.album), ["Yeezus", "In Rainbows", "DAMN.", "Blurryface"]);
+  assert(saved[0].cover.includes("mzstatic"), "apple cover kept");
+  assertEquals(saved[1].cover, "");
+  await assertRejects(() => call("setFavorites", [[...four, four[0]]]), Error, "up to 4");
+  await assertRejects(() => call("setFavorites", [[four[0], { ...four[0], album: "yeezus " }]]), Error, "already in your Top 4");
+  await assertRejects(() => call("setFavorites", [[{ album: "", artist: "x" }]]), Error, "album name");
+  await assertRejects(() => call("setFavorites", ["nope"]), Error, "list");
+  const seen = await call("getData", [], LUKE);
+  assertEquals(seen.favorites.Jonathan.length, 4);
+  assertEquals(seen.favorites.Luke, []);
+  await call("setFavorites", [[four[3], four[0]]]);
+  assertEquals((await call("getData")).favorites.Jonathan.map((x: any) => x.album), ["Blurryface", "Yeezus"]);
+});
+
 Deno.test("songLinks, avatars, platform", async () => {
   const d = await call("getData");
   const added = d.albums[0];

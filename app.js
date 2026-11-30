@@ -96,7 +96,7 @@ function applyTheme(animate) {
   var av = document.getElementById('avatar'); if (rateState.member) av.style.background = color(rateState.member);
   if (view) show(view);
   var sc = document.getElementById('scrim');
-  if (sc.classList.contains('on') && document.querySelector('#modal .phead')) { var y = sc.scrollTop; openProfile(); sc.scrollTop = y; }
+  if (sc.classList.contains('on') && document.querySelector('#modal .phead')) { var y = sc.scrollTop; if (memberOpen) openMember(memberOpen); else openProfile(); sc.scrollTop = y; }
 }
 function setTheme(t) { storeSet('ad.theme', t); applyTheme(true); refreshThemeSeg(); }
 function themeSeg() {
@@ -1441,7 +1441,8 @@ function renderMembers() {
     /* Most polarized: the member whose ratings land furthest from this member's on shared albums (needs 2+ pairs so it isn't the twin). */
     var opp = myPairs.length >= 2 ? myPairs[myPairs.length - 1] : null;
     var fav = list.filter(function (a) { return a.ratings[m] != null; }).sort(function (x, y) { return y.ratings[m] - x.ratings[m]; })[0];
-    h += '<div class="card mcard" style="border-top:8px solid ' + color(m) + '"><h3>' + face(m, 'mini') + esc(m) + (m === rateState.member ? '<span class="you">You</span>' : '') + '</h3>' +
+    h += '<div class="card mcard" style="border-top:8px solid ' + color(m) + '"><button class="mopen" onclick="openMember(\'' + jsq(m) + '\')" aria-label="' + esc('Open ' + m + '\'s profile') + '"><h3>' + face(m, 'mini') + esc(m) + (m === rateState.member ? '<span class="you">You</span>' : '') + '<span class="chev">›</span></h3>' +
+      (favsOf(m).length ? favRow(m, true) : '') + '</button>' +
       kv('Picks', picks.length) +
       kv('Avg score of their picks', pickAvg == null ? 'No ratings yet' : fmt(pickAvg)) +
       kv('Avg rating they give', given.length ? fmt(avgOf(given)) : 'Hasn\'t rated yet') +
@@ -1632,11 +1633,13 @@ function procrastinator(list) {
 
 function openAlbum(row) {
   var a = albumByRow(row); if (!a) return;
+  var fromMember = memberOpen; memberOpen = null; // opened from a profile: offer a way back to it
   var r = rankOf(a);
   var soon = a.date && a.date > D.today;
   var medal = r && r <= 3 ? ' · ' + ['Gold', 'Silver', 'Bronze'][r - 1] : '';
   var hid = veiled(a);
-  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button><div class="mhero"><div class="disc"><div class="vinyl"><div class="rec"></div></div>' + img(a, 'cover') + '</div>' +
+  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
+    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero"><div class="disc"><div class="vinyl"><div class="rec"></div></div>' + img(a, 'cover') + '</div>' +
     '<div class="mhead"><div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div><h2>' + albumLink(a) + '</h2><div class="by">by ' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div>' + (a.genre ? '<div class="gtag">' + esc(a.genre) + '</div>' : '') + '</div>' +
     '<div class="mbody"><div class="tiles"><div class="tile" style="background:' + color(a.pickedBy) + '"><b>' + (a.shared ? 'Shared by' : 'Picked by') + '</b><span class="who2">' + face(a.pickedBy, 'mini') + esc(a.pickedBy) + '</span></div>' +
     '<div class="tile"><b>Group avg</b><span>' + (a.avg == null ? 'Not rated yet' : hid ? 'Hidden until you rate' : cnt(a.avg) + ' <span class="stars">' + stars(a.avg) + '</span>') + '</span></div>' +
@@ -1649,12 +1652,12 @@ function openAlbum(row) {
       var v = a.ratings[m];
       var extra = '';
       if (hid && m !== rateState.member) {
-        h += '<tr><td class="n" style="background:' + color(m) + '"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' +
+        h += '<tr><td class="n" style="background:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' +
           (v == null ? '<span class="muted">Not rated</span>' : '<span class="hidr">Rated ✓</span>') + '</b></td></tr>';
         return;
       }
       if (a.comments[m]) extra += '<div class="take"><span class="said">' + esc(a.comments[m]) + '</span></div>';
-      h += '<tr><td class="n" style="background:' + color(m) + '"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' + (v == null ? '<span class="muted">Not rated</span>' : num(v)) + '</b> <span class="stars">' + stars(v) + '</span>' +
+      h += '<tr><td class="n" style="background:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' + (v == null ? '<span class="muted">Not rated</span>' : num(v)) + '</b> <span class="stars">' + stars(v) + '</span>' +
         (v != null && a.avg != null ? ' <span class="muted">' + (v - a.avg >= 0 ? '+' : '') + (v - a.avg).toFixed(1) + ' vs group</span>' : '') + extra + '</td></tr>';
     });
     var mine = rateState.member ? a.ratings[rateState.member] : null;
@@ -1714,6 +1717,7 @@ function songPicks(a) {
 /* ---------- profile ---------- */
 
 function openProfile() {
+  memberOpen = null;
   var m = rateState.member, h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>';
   if (!m) {
     document.getElementById('modal').innerHTML = h + notMember().replace('class="card"', 'class=""');
@@ -1730,6 +1734,9 @@ function openProfile() {
 
   h += '<div class="phead">' + face(m, 'pbig') +
     '<div><h2>' + esc(m) + '</h2><div class="t2">Signed in on this phone</div></div></div>';
+
+  h += '<div class="fhead"><div class="ml0 section-title">Your Top 4</div><button class="linkish" onclick="openFavEdit()">' + (favsOf(m).length ? 'Edit' : 'Add') + '</button></div>' +
+    favRow(m) + '<div class="mt8" style="margin-bottom:18px"><button class="linkish" onclick="openMember(rateState.member)">See your profile the way the club does ›</button></div>';
 
   h += '<div class="mb6 eyebrow">All seasons</div><div class="tiles">' +
     '<div class="tile"><b>Albums rated</b><span>' + given.length + ' of ' + due.length + '</span></div>' +
@@ -1761,6 +1768,190 @@ function openProfile() {
   document.getElementById('modal').innerHTML = h;
   openScrim();
   pushCheck();
+}
+
+/* ---------- member profiles and Top 4 ----------
+ * Every member can pin their four favorite albums of all time to their profile, like
+ * Letterboxd's four favorite films. Any album counts, not only club picks. Tap a member
+ * (Stats > Members, or a name in an album's ratings) to see their profile. */
+var FAV_MAX = 4;
+var favState = { query: '', results: null, searching: false, manual: false, busy: false };
+var memberOpen = null; // whose profile is showing in the popup
+function favsOf(m) { return (D && D.favorites && D.favorites[m]) || []; }
+function favKey(album, artist) { return String(album || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + '|' + String(artist || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+/* The club album a favorite matches, if the club has listened to it. */
+function favClub(f) {
+  var k = favKey(f.album, f.artist);
+  return D.albums.concat(D.shared || []).filter(function (a) { return a.album && favKey(a.album, a.artist) === k; })[0] || null;
+}
+function favUrl(f) {
+  var q = encodeURIComponent(f.album + ' ' + f.artist);
+  return platformPref() === 'spotify' ? 'https://open.spotify.com/search/' + q + '/albums' : 'https://music.apple.com/us/search?term=' + q;
+}
+/* One poster in a Top 4 row. Club albums open their popup; anything else opens on the member's platform. */
+function favPoster(f, i, small) {
+  var art = f.cover ? '<img src="' + esc(small ? artAt(f.cover, THUMB_PX) : f.cover) + '" alt="" decoding="async">' : '<span class="fnone">' + esc(f.album.charAt(0)) + '</span>';
+  var cap = small ? '' : '<span class="fcap"><b>' + esc(f.album) + '</b><span>' + esc(f.artist) + (f.year ? ' · ' + esc(f.year) : '') + '</span></span>';
+  var club = small ? null : favClub(f);
+  var title = esc(f.album + ' by ' + f.artist);
+  if (small) return '<span class="fslot" title="' + title + '">' + art + '</span>';
+  if (club) return '<button class="fslot" title="' + title + '" onclick="openAlbum(' + club.row + ')">' + art + '<span class="fclub">Club pick</span>' + cap + '</button>';
+  return '<a class="fslot" href="' + esc(favUrl(f)) + '" target="_blank" rel="noopener" title="' + title + '">' + art + cap + '</a>';
+}
+/* The four slots. own: empty slots invite you to add; otherwise they stay blank. */
+function favRow(m, small) {
+  var list = favsOf(m), own = m === rateState.member, h = '<div class="favs' + (small ? ' small' : '') + '">';
+  for (var i = 0; i < FAV_MAX; i++) {
+    if (list[i]) h += favPoster(list[i], i, small);
+    else if (own && !small) h += '<button class="fslot empty" onclick="openFavEdit()" aria-label="Add a favorite album"><span>+</span></button>';
+    else h += '<span class="fslot empty"></span>';
+  }
+  return h + '</div>';
+}
+
+function openMember(m) {
+  if (!D || D.members.indexOf(m) < 0) return;
+  memberOpen = m;
+  var own = m === rateState.member;
+  var list = unveiled(D.albums);
+  var due = D.albums.filter(function (a) { return !a.date || a.date <= D.today; });
+  var picks = D.albums.filter(function (a) { return a.pickedBy === m; }).slice().reverse();
+  var pickAvg = avgOf(unveiled(picks).map(function (a) { return a.avg; }));
+  var given = list.map(function (a) { return a.ratings[m]; }).filter(function (v) { return v != null; });
+  var rated = due.filter(function (a) { return a.ratings[m] != null; }).length;
+  var top = list.filter(function (a) { return a.ratings[m] != null; }).sort(function (x, y) { return y.ratings[m] - x.ratings[m]; })[0];
+  var twin = pairStats(list).filter(function (p) { return p.a === m || p.b === m; }).sort(function (x, y) { return x.gap - y.gap; })[0];
+  var favs = favsOf(m);
+
+  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
+    '<div class="phead mprof" style="--mc:' + color(m) + '">' + face(m, 'pbig') +
+    '<div><h2>' + esc(m) + (own ? '<span class="you">You</span>' : '') + '</h2><div class="t2">' +
+      picks.length + (picks.length === 1 ? ' pick' : ' picks') + ' · rated ' + rated + ' of ' + due.length + '</div></div></div>';
+
+  h += '<div class="fhead"><div class="ml0 section-title">' + (own ? 'Your' : esc(m) + '\'s') + ' Top 4</div>' +
+    (own ? '<button class="linkish" onclick="openFavEdit()">' + (favs.length ? 'Edit' : 'Add') + '</button>' : '') + '</div>';
+  if (!favs.length && !own) h += '<div class="favs-none">' + esc(m) + ' hasn\'t picked a Top 4 yet.</div>';
+  else h += favRow(m) + (own && !favs.length ? '<div class="mt6 t2">Pin your four favorite albums of all time. Everyone in the club sees them here.</div>' : '');
+
+  h += '<div class="mt14 tiles mtiles">' +
+    '<div class="tile"><b>Picks avg</b><span>' + (pickAvg == null ? '–' : fmt(pickAvg)) + '</span></div>' +
+    '<div class="tile"><b>Avg they give</b><span>' + (given.length ? fmt(avgOf(given)) : '–') + '</span></div>' +
+    '<div class="tile"><b>Taste twin</b><span>' + (twin ? esc(twin.a === m ? twin.b : twin.a) : '–') + '</span></div></div>';
+  if (top) h += '<div class="note">Highest club rating: <b>' + esc(top.album) + '</b> (' + num(top.ratings[m]) + ', ' + esc(top.season) + ')</div>';
+
+  h += '<div class="ml0 section-title">' + (own ? 'Your' : 'Their') + ' club picks</div>';
+  if (!picks.length) h += '<div class="muted">No picks yet.</div>';
+  else h += '<div class="mpicks">' + picks.map(function (a) {
+    var soon = a.date && a.date > D.today;
+    return '<button class="mpick" onclick="openAlbum(' + a.row + ')">' + img(a, 'cover') +
+      '<span class="t1">' + esc(a.album) + '</span><span class="t2">' + (soon ? 'Coming ' + esc(fmtDate(a.date)) : a.avg == null || veiled(a) ? esc(a.season) : fmt(a.avg) + ' avg') + '</span></button>';
+  }).join('') + '</div>';
+  if (own) h += '<div class="mt14"><button class="linkish" onclick="openProfile()">Your settings ›</button></div>';
+  document.getElementById('modal').innerHTML = h;
+  var sc = document.getElementById('scrim'), was = sc.classList.contains('on');
+  openScrim();
+  if (was) sc.scrollTop = 0;
+}
+
+/* Editing your Top 4: search Apple's catalog (same search as Add Album), tap to add, reorder, remove. */
+function openFavEdit() {
+  var me = rateState.member; if (!me) return;
+  memberOpen = null;
+  var list = favsOf(me), full = list.length >= FAV_MAX;
+  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button><div class="pr40"><div class="eyebrow">Your profile</div>' +
+    '<h2 class="mt4 mb6">Top 4 albums</h2><div class="t2">Your four favorite albums of all time. Anything counts, not just club picks. Everyone in the club sees these on your profile.</div></div>';
+  h += '<div class="mt14 fedit">';
+  for (var i = 0; i < FAV_MAX; i++) {
+    var f = list[i];
+    if (!f) { h += '<div class="fe empty"><span class="fslot empty"><span>' + (i + 1) + '</span></span></div>'; continue; }
+    h += '<div class="fe"><span class="fslot">' + (f.cover ? '<img src="' + esc(artAt(f.cover, THUMB_PX)) + '" alt="">' : '<span class="fnone">' + esc(f.album.charAt(0)) + '</span>') + '</span>' +
+      '<div class="fname">' + esc(f.album) + '</div>' +
+      '<div class="fctl">' +
+        '<button onclick="favMove(' + i + ',-1)" aria-label="Move left"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
+        '<button onclick="favRemove(' + i + ')" aria-label="Remove ' + esc(f.album) + '">×</button>' +
+        '<button onclick="favMove(' + i + ',1)" aria-label="Move right"' + (i === list.length - 1 ? ' disabled' : '') + '>›</button>' +
+      '</div></div>';
+  }
+  h += '</div>';
+  if (full) h += '<div class="mt10 t2">All four spots are filled. Remove one to add something else.</div>';
+  else if (favState.manual) {
+    h += '<div class="mt14 vstack"><input id="favAlbum" placeholder="Album" value="' + esc(favState.query) + '" autocomplete="off">' +
+      '<input id="favArtist" placeholder="Artist" autocomplete="off">' +
+      '<button class="btn primary" onclick="favManualAdd()">Add it</button>' +
+      '<button class="jself-c linkish" onclick="favState.manual=false;openFavEdit()">Back to search</button></div>';
+  } else {
+    h += '<div class="mt14 searchrow"><input type="search" id="favQ" placeholder="Search an album or artist" value="' + esc(favState.query) + '" onkeydown="if(event.key===\'Enter\')favSearch()" autocomplete="off">' +
+      '<button class="btn primary" onclick="favSearch()"' + (favState.searching ? ' disabled' : '') + '>' + (favState.searching ? 'Searching…' : 'Search') + '</button></div>';
+    if (favState.results) {
+      if (!favState.results.length) h += '<div class="note">No matches. Try adding the artist name, or type it in yourself below.</div>';
+      else {
+        var have = {}; list.forEach(function (x) { have[favKey(x.album, x.artist)] = 1; });
+        h += '<div class="results">' + favState.results.map(function (r, i) {
+          var in4 = have[favKey(r.album, r.artist)];
+          return '<button class="res" onclick="favAdd(' + i + ')"' + (in4 ? ' disabled' : '') + '>' + (r.cover ? '<img class="cover" src="' + esc(r.cover) + '" alt="">' : '<div class="cover"></div>') +
+            '<div class="info"><div class="t1">' + esc(r.album) + '</div><div class="t2">' + esc(r.artist) + (r.year ? ' · ' + esc(r.year) : '') + '</div>' +
+            (in4 ? '<span class="tag">In your Top 4</span>' : r.kind && r.kind !== 'Album' ? '<span class="tag">' + esc(r.kind) + '</span>' : '') + '</div></button>';
+        }).join('') + '</div>';
+      }
+    }
+    h += '<div class="mt12"><button class="linkish" onclick="favState.manual=true;openFavEdit()">Can\'t find it? Type it in yourself</button></div>';
+  }
+  h += '<div class="msg" id="favMsg"></div><div class="mt16 actions"><button class="btn gold" onclick="favDone()">Done</button></div>';
+  var sc = document.getElementById('scrim'), was = sc.classList.contains('on'), y = sc.scrollTop;
+  document.getElementById('modal').innerHTML = h;
+  openScrim();
+  if (was) sc.scrollTop = y;
+}
+function favDone() { favState.query = ''; favState.results = null; favState.manual = false; openMember(rateState.member); }
+function favError(t) { var el = document.getElementById('favMsg'); if (el) { el.className = 'msg err'; el.textContent = t; } }
+function favSearch() {
+  var q = ((document.getElementById('favQ') || {}).value || '').trim();
+  favState.query = q;
+  if (q.length < 2) { favError('Type at least two letters.'); return; }
+  favState.searching = true; openFavEdit();
+  api('searchAlbums', [q]).then(function (list) { favState.searching = false; favState.results = list || []; if (!memberOpen) openFavEdit(); },
+    function (e) { favState.searching = false; favState.results = null; openFavEdit(); favError(errText(e)); });
+}
+/* Saves the new list. The screen updates right away and goes back if the server says no. */
+function favSave(next, done) {
+  var me = rateState.member, before = favsOf(me).slice();
+  if (favState.busy) return;
+  favState.busy = true;
+  D.favorites = D.favorites || {};
+  D.favorites[me] = next;
+  openFavEdit();
+  api('setFavorites', [next]).then(function (saved) {
+    favState.busy = false;
+    D.favorites[me] = saved;
+    if (done) done();
+    if (!memberOpen && document.querySelector('#modal .fedit')) openFavEdit();
+    safeRedraw();
+  }, function (e) {
+    favState.busy = false;
+    D.favorites[me] = before;
+    if (document.querySelector('#modal .fedit')) { openFavEdit(); favError(errText(e)); } else toast(e.message);
+  });
+}
+function favAdd(i) {
+  var r = favState.results && favState.results[i], list = favsOf(rateState.member);
+  if (!r || list.length >= FAV_MAX) return;
+  favSave(list.concat([{ album: r.album, artist: r.artist, year: r.year || '', cover: r.cover || '' }]), function () {
+    if (favsOf(rateState.member).length >= FAV_MAX) { favState.results = null; favState.query = ''; }
+  });
+}
+function favManualAdd() {
+  var al = ((document.getElementById('favAlbum') || {}).value || '').trim(), ar = ((document.getElementById('favArtist') || {}).value || '').trim();
+  if (!al || !ar) { favError('Fill in both the album and the artist.'); return; }
+  favState.query = '';
+  favState.manual = false;
+  favSave(favsOf(rateState.member).concat([{ album: al, artist: ar, year: '', cover: '' }]));
+}
+function favRemove(i) { var l = favsOf(rateState.member).slice(); l.splice(i, 1); favSave(l); }
+function favMove(i, d) {
+  var l = favsOf(rateState.member).slice(), j = i + d;
+  if (j < 0 || j >= l.length) return;
+  var t = l[i]; l[i] = l[j]; l[j] = t;
+  favSave(l);
 }
 
 /* ---------- remove an album ---------- */
