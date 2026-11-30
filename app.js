@@ -1350,6 +1350,11 @@ function playlistSongs(list) {
     .forEach(function (a) { lovedSongs(a).forEach(function (x) { out.push({ a: a, song: x.song, who: x.who }); }); });
   return out;
 }
+var PL_SHOW = 5; // the rest sit behind "Show all"
+function plMore(btn) {
+  var card = btn.closest('.plist'), open = card.classList.toggle('all');
+  btn.textContent = open ? 'Show fewer' : 'Show all ' + card.querySelectorAll('li').length + ' songs';
+}
 function playlistCard(list) {
   var songs = playlistSongs(list);
   var h = '<div class="section-title">' + esc(isAll() ? 'Club playlist' : seasonLabel() + ' playlist') + '</div><div class="card plist">';
@@ -1357,11 +1362,12 @@ function playlistCard(list) {
   h += '<ol>';
   songs.forEach(function (x, i) {
     var on = PL.row === x.a.row && PL.song === x.song;
-    h += '<li><button class="plp' + (on ? ' ' + PL.state : '') + '" data-row="' + x.a.row + '" data-song="' + esc(x.song) + '" onclick="plPlay(this)" aria-label="' + esc('Play a preview of ' + x.song) + '"></button>' +
+    h += '<li' + (i >= PL_SHOW ? ' class="plx"' : '') + '><button class="plp' + (on ? ' ' + PL.state : '') + '" data-row="' + x.a.row + '" data-song="' + esc(x.song) + '" onclick="plPlay(this)" aria-label="' + esc('Play a preview of ' + x.song) + '"></button>' +
       img(x.a, 'thumb') + '<div class="pli"><div class="t1">' + songLink(x.a, x.song) + '</div><div class="t2">' + esc(x.a.album) + ' · ' + esc(x.a.artist) + '</div></div>' +
       '<span class="plw" title="' + esc('Favorite of ' + x.who.join(', ')) + '"><span class="lv">♥</span>' + x.who.length + '</span></li>';
   });
-  h += '</ol><div class="plfoot"><span class="t2">' + songs.length + (songs.length === 1 ? ' song' : ' songs') + ' the club loved</span>' +
+  h += '</ol>' + (songs.length > PL_SHOW ? '<button class="plmore" onclick="plMore(this)">Show all ' + songs.length + ' songs</button>' : '') +
+    '<div class="plfoot"><span class="t2">' + songs.length + (songs.length === 1 ? ' song' : ' songs') + ' the club loved</span>' +
     '<button class="btn ghost sm" onclick="plCopy()">Copy list</button></div></div>';
   return h;
 }
@@ -1421,89 +1427,138 @@ function plCopy() {
   else toast('Couldn\'t copy on this phone.');
 }
 
-/* Members section at the bottom of Stats. Always covers every album; the season switch doesn't apply.
-   Four numbers each, the rest behind "More". */
+/* Members list on Stats > People. Always covers every album; the season switch doesn't apply.
+   One row each with three numbers; tap a row for the full profile (Nov 30, 2026: was a tall card per member). */
 function renderMembers() {
   var list = unveiled(D.albums);
-  var due = D.albums.filter(function (a) { return !a.date || a.date <= D.today; });
-  var pairs = pairStats(list);
-  var h = '<div class="section-title">Members · all seasons</div><div class="mgrid">';
-  /* The signed in member's card comes first; everyone else keeps the usual order. */
   var me = rateState.member;
   var order = me ? [me].concat(D.members.filter(function (m) { return m !== me; })) : D.members;
+  var h = '<div class="section-title">Members · all seasons</div><div class="card mlist">';
   order.forEach(function (m) {
     var picks = list.filter(function (a) { return a.pickedBy === m; });
     var pickAvg = avgOf(picks.map(function (a) { return a.avg; }));
     var given = list.map(function (a) { return a.ratings[m]; }).filter(function (v) { return v != null; });
-    var said = due.filter(function (a) { return a.comments[m]; }).length;
-    var myPairs = pairs.filter(function (p) { return p.a === m || p.b === m; }).sort(function (x, y) { return x.gap - y.gap; });
-    var mine = myPairs[0];
-    /* Most polarized: the member whose ratings land furthest from this member's on shared albums (needs 2+ pairs so it isn't the twin). */
-    var opp = myPairs.length >= 2 ? myPairs[myPairs.length - 1] : null;
-    var fav = list.filter(function (a) { return a.ratings[m] != null; }).sort(function (x, y) { return y.ratings[m] - x.ratings[m]; })[0];
-    h += '<div class="card mcard" style="border-top:8px solid ' + color(m) + '"><button class="mopen" onclick="openMember(\'' + jsq(m) + '\')" aria-label="' + esc('Open ' + m + '\'s profile') + '"><h3>' + face(m, 'mini') + esc(m) + (m === rateState.member ? '<span class="you">You</span>' : '') + '<span class="chev">›</span></h3>' +
-      (favsOf(m).length ? favRow(m, true) : '') + '</button>' +
-      kv('Picks', picks.length) +
-      kv('Avg score of their picks', pickAvg == null ? 'No ratings yet' : fmt(pickAvg)) +
-      kv('Avg rating they give', given.length ? fmt(avgOf(given)) : 'Hasn\'t rated yet') +
-      kv('Favorite', fav ? esc(fav.album) + ' (' + num(fav.ratings[m]) + ')' : 'None yet') +
-      '<details class="more"><summary>More</summary>' +
-        kv('Albums rated', given.length + ' of ' + due.length) +
-        kv('Comments left', said + ' of ' + due.length) +
-        kv('Taste twin', mine ? esc(mine.a === m ? mine.b : mine.a) + ' (' + mine.gap.toFixed(1) + ' apart)' : 'Not enough shared ratings') +
-        kv('Most polarized with', opp ? esc(opp.a === m ? opp.b : opp.a) + ' (' + opp.gap.toFixed(1) + ' apart)' : 'Not enough shared ratings') +
-        kv('Genre range', genreRange(D.albums.filter(function (a) { return a.pickedBy === m; }))) +
-        kv('Heard it before shares', (D.shared || []).filter(function (a) { return a.pickedBy === m; }).length) +
-      '</details></div>';
+    var n = D.albums.filter(function (a) { return a.pickedBy === m; }).length;
+    h += '<button class="mrow" style="--mc:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')" aria-label="' + esc('Open ' + m + '\'s profile') + '">' +
+      face(m, 'mini') + '<span class="mn"><b>' + esc(m) + (m === me ? '<span class="you">You</span>' : '') + '</b><small>' + n + (n === 1 ? ' pick' : ' picks') + '</small></span>' +
+      '<span class="mv"><b>' + (pickAvg == null ? '–' : fmt(pickAvg)) + '</b><small>picks avg</small></span>' +
+      '<span class="mv"><b>' + (given.length ? fmt(avgOf(given)) : '–') + '</b><small>gives</small></span><span class="chev">›</span></button>';
   });
   return h + '</div>';
 }
+/* The extra numbers that used to sit behind "More" on each member card; now at the bottom of the profile. */
+function memberMore(m) {
+  var list = unveiled(D.albums);
+  var due = D.albums.filter(function (a) { return !a.date || a.date <= D.today; });
+  var myPairs = pairStats(list).filter(function (p) { return p.a === m || p.b === m; }).sort(function (x, y) { return x.gap - y.gap; });
+  var mine = myPairs[0], opp = myPairs.length >= 2 ? myPairs[myPairs.length - 1] : null;
+  var other = function (p) { return esc(p.a === m ? p.b : p.a) + ' (' + p.gap.toFixed(1) + ' apart)'; };
+  return '<div class="ml0 section-title">More stats</div><div class="mmore">' +
+    kv('Comments left', due.filter(function (a) { return a.comments[m]; }).length + ' of ' + due.length) +
+    kv('Taste twin', mine ? other(mine) : 'Not enough shared ratings') +
+    kv('Most polarized with', opp ? other(opp) : 'Not enough shared ratings') +
+    kv('Genre range', genreRange(D.albums.filter(function (a) { return a.pickedBy === m; }))) +
+    kv('Heard it before shares', (D.shared || []).filter(function (a) { return a.pickedBy === m; }).length) + '</div>';
+}
 
-function renderStats() { return seasonBar() + '<div class="sswap">' + statsBody() + '</div>' + renderMembers(); }
+/* ---------- Stats (Nov 30, 2026: split into three tabs so it isn't one long scroll) ----------
+   Highlights: four small tiles (top, lowest, most divisive, hottest take) and the season playlist.
+   Taste: who's in sync, genres, decades. People: toughest critics, the Procrastinator, member cards.
+   The tab is remembered on the phone. */
+var STATS_TABS = [['hi', 'Highlights'], ['taste', 'Taste'], ['people', 'People']];
+function statsTab() { var t = storeGet('ad.statsView'); return t === 'taste' || t === 'people' ? t : 'hi'; }
+function setStatsTab(t) {
+  if (t === statsTab()) return;
+  if (PL.row) plStop();
+  storeSet('ad.statsView', t);
+  window.scrollTo(0, 0); // before the redraw, so a short tab doesn't shrink under the scroll (keeps the sticky header)
+  show('stats', true);
+  var el = document.querySelector('#app .sswap');
+  if (el && !calm()) seasonIn(el);
+}
+function statsSwitch() {
+  var cur = statsTab();
+  return '<div class="viewsw stsw"><div class="seg" role="tablist" aria-label="Stats section">' + STATS_TABS.map(function (t) {
+    return '<button role="tab" class="' + (t[0] === cur ? 'on' : '') + '" aria-selected="' + (t[0] === cur) + '" onclick="setStatsTab(\'' + t[0] + '\')">' + t[1] + '</button>';
+  }).join('') + '</div></div>';
+}
+function renderStats() {
+  var t = statsTab();
+  return seasonBar() + statsSwitch() + '<div class="sswap">' + (t === 'taste' ? statsTaste() : t === 'people' ? statsPeople() : statsBody()) + '</div>' +
+    (t === 'people' ? renderMembers() : '');
+}
+/* Small square tile for the Highlights grid: cover, label, album, one short line. */
+function hiTile(label, col, a, line) {
+  return '<button class="hitile card" onclick="openAlbum(' + a.row + ')">' + img(a, 'thumb') +
+    '<span class="lbl" style="color:' + col + '">' + esc(label) + '</span>' +
+    '<span class="hial">' + esc(a.album) + '</span><span class="hiln">' + line + '</span></button>';
+}
+function noRatings() {
+  return sAlbums().length ? '<div class="card empty-season"><div class="t1">No ratings in ' + esc(seasonLabel()) + ' yet</div><div class="t2">Stats show up once albums get rated.</div></div>' : emptySeason(seasonSel);
+}
 function statsBody() {
   var all = sAlbums(), list = unveiled(all);
   var live = isAll() || seasonSel === D.currentSeason;
-  var h = ''; // the season bar is added by renderStats
-  if (!ranked.length) return h + (list.length ? '<div class="card empty-season"><div class="t1">No ratings in ' + esc(seasonLabel()) + ' yet</div><div class="t2">Stats show up once albums get rated.</div></div>' : emptySeason(seasonSel));
-  h += '<div class="mgrid">';
-  if (!isRanking(ranked)) h += '<div class="card empty-season"><div class="t1">Top rated, lowest rated, most divisive and hottest take show up once ' + MIN_RANKED + ' albums are rated</div><div class="t2">' + ranked.length + ' rated in ' + esc(seasonLabel()) + ' so far.</div></div>';
-  else h += statCard(isAll() ? 'Top rated ever' : live ? 'Top rated so far' : 'Album of the season', 'var(--plum-text)', ranked[0], fmt(ranked[0].avg) + ' <span class="stars">' + stars(ranked[0].avg) + '</span> · picked by ' + esc(ranked[0].pickedBy) + (isAll() ? ' · ' + esc(ranked[0].season) : ''));
-  var worst = isRanking(ranked) && ranked.slice().sort(function (x, y) { return (x.avg - y.avg) || (y.count - x.count) || (x.row - y.row); })[0];
-  if (worst) h += statCard(isAll() ? 'Lowest rated ever' : live ? 'Lowest rated so far' : 'Lowest of the season', 'var(--red)', worst, fmt(worst.avg) + ' <span class="stars">' + stars(worst.avg) + '</span> · picked by ' + esc(worst.pickedBy) + (isAll() ? ' · ' + esc(worst.season) : ''));
-  var div = list.filter(function (a) { return a.count >= 2; }).map(function (a) {
-    var v = vals(a); return { a: a, spread: Math.max.apply(null, v) - Math.min.apply(null, v), lo: Math.min.apply(null, v), hi: Math.max.apply(null, v) };
-  }).sort(function (x, y) { return (y.spread - x.spread) || (x.a.row - y.a.row); })[0];
-  if (div && isRanking(ranked)) h += statCard('Most divisive', 'var(--plum2)', div.a, 'Ratings ranged ' + num(div.lo) + ' to ' + num(div.hi));
-
-  var take = null;
-  list.forEach(function (a) {
-    if (a.count < 2) return;
-    D.members.forEach(function (m) {
-      var v = a.ratings[m]; if (v == null) return;
-      var d = Math.abs(v - a.avg);
-      if (!take || d > take.d) take = { d: d, m: m, a: a, v: v };
+  if (!ranked.length) return noRatings();
+  var h = '';
+  if (!isRanking(ranked)) {
+    h += '<div class="card empty-season"><div class="t1">Highlights show up once ' + MIN_RANKED + ' albums are rated</div><div class="t2">' + ranked.length + ' rated in ' + esc(seasonLabel()) + ' so far.</div></div>';
+  } else {
+    var by = function (a) { return a.pickedBy + '\'s pick' + (isAll() ? ' · ' + esc(a.season) : ''); };
+    var tiles = [];
+    var best = ranked[0];
+    tiles.push(hiTile(isAll() ? 'Top rated ever' : live ? 'Top rated' : 'Album of the season', 'var(--plum-text)', best, '<b>' + fmt(best.avg) + '</b> · ' + esc(by(best))));
+    var worst = ranked.slice().sort(function (x, y) { return (x.avg - y.avg) || (y.count - x.count) || (x.row - y.row); })[0];
+    tiles.push(hiTile(isAll() ? 'Lowest ever' : 'Lowest rated', 'var(--red)', worst, '<b>' + fmt(worst.avg) + '</b> · ' + esc(by(worst))));
+    var div = list.filter(function (a) { return a.count >= 2; }).map(function (a) {
+      var v = vals(a); return { a: a, spread: Math.max.apply(null, v) - Math.min.apply(null, v), lo: Math.min.apply(null, v), hi: Math.max.apply(null, v) };
+    }).sort(function (x, y) { return (y.spread - x.spread) || (x.a.row - y.a.row); })[0];
+    if (div) tiles.push(hiTile('Most divisive', 'var(--plum2)', div.a, 'Scores from <b>' + num(div.lo) + '</b> to <b>' + num(div.hi) + '</b>'));
+    var take = null;
+    list.forEach(function (a) {
+      if (a.count < 2) return;
+      D.members.forEach(function (m) {
+        var v = a.ratings[m]; if (v == null) return;
+        var d = Math.abs(v - a.avg);
+        if (!take || d > take.d) take = { d: d, m: m, a: a, v: v };
+      });
     });
-  });
-  if (take && isRanking(ranked)) h += statCard('Hottest take', 'var(--plum2)', take.a, esc(take.m) + ' rated it ' + num(take.v) + ' (' + (take.v - take.a.avg >= 0 ? '+' : '') + (take.v - take.a.avg).toFixed(1) + ' vs group)');
-
-  var pairs = pairStats(list).sort(function (x, y) { return x.gap - y.gap; });
-  var pl = playlistCard(list);
-  if (pairs.length) {
-    h += '<div class="card"><div class="stat"><div></div><div><div class="c-plum2 lbl">Taste twins</div><div class="lead t1">' + chip(pairs[0].a) + chip(pairs[0].b) + '</div><div class="t2">Ratings differ by ' + pairs[0].gap.toFixed(1) + ' on average</div></div></div></div>';
-    var far = pairs[pairs.length - 1];
-    h += '<div class="card"><div class="stat"><div></div><div><div class="c-plum2 lbl">Least in sync</div><div class="lead t1">' + chip(far.a) + chip(far.b) + '</div><div class="t2">Ratings differ by ' + far.gap.toFixed(1) + ' on average</div></div></div></div>';
+    if (take) tiles.push(hiTile('Hottest take', 'var(--plum2)', take.a, esc(take.m) + ' gave <b>' + num(take.v) + '</b> (' + (take.v - take.a.avg >= 0 ? '+' : '') + (take.v - take.a.avg).toFixed(1) + ')'));
+    h += '<div class="higrid">' + tiles.join('') + '</div>';
   }
-  h += '</div>' + pl;
-
-  h += '<div class="section-title">Toughest critics</div><div class="card bars">';
-  D.members.map(function (m) {
-    return { m: m, v: avgOf(list.map(function (a) { return a.ratings[m]; })) };
-  }).sort(function (x, y) { return (x.v == null) - (y.v == null) || x.v - y.v; }).forEach(function (r) {
-    h += '<div class="row"><span>' + face(r.m, 'tiny') + esc(r.m) + '</span><div class="track"><div class="fill" style="width:' + (r.v == null ? 0 : r.v * 10) + '%"></div></div><span>' + (r.v == null ? '–' : r.v.toFixed(1)) + '</span></div>';
-  });
-  h += '<div class="mt8 t2">Average rating each person gives. Shortest bar is the toughest critic.</div></div>';
-  return h + tasteBars(list, 'Genres', genreOf, 'Group average by genre, from Apple Music\'s listing of each album.') +
-    tasteBars(list, 'Decades', decadeOf, 'Group average by the decade each album came out.') + procrastinator(all);
+  return h + playlistCard(list);
+}
+function statsTaste() {
+  var list = unveiled(sAlbums());
+  if (!ranked.length) return noRatings();
+  var h = '';
+  var pairs = pairStats(list).sort(function (x, y) { return x.gap - y.gap; });
+  if (pairs.length) {
+    var far = pairs[pairs.length - 1];
+    var line = function (lbl, cls, p) {
+      return '<div class="syncrow"><div class="lbl ' + cls + '">' + lbl + '</div><div class="pair">' + chip(p.a) + chip(p.b) + '</div><div class="gap"><b>' + p.gap.toFixed(1) + '</b><small>apart</small></div></div>';
+    };
+    h += '<div class="section-title">Who agrees</div><div class="card sync">' + line('Taste twins', 'c-plum2', pairs[0]) +
+      (pairs.length > 1 ? line('Least in sync', 'c-red', far) : '') +
+      '<div class="mt8 t2">Average gap between two people\'s scores on albums they both rated.</div></div>';
+  }
+  h += tasteBars(list, 'Genres', genreOf, 'Group average by genre (from Apple Music).') +
+    tasteBars(list, 'Decades', decadeOf, 'Group average by release decade.');
+  return h || '<div class="card empty-season"><div class="t1">Nothing to compare yet</div><div class="t2">Taste stats need a few more ratings.</div></div>';
+}
+function statsPeople() {
+  var all = sAlbums(), list = unveiled(all);
+  var h = '';
+  if (ranked.length) {
+    h += '<div class="section-title">Toughest critics</div><div class="card bars">';
+    D.members.map(function (m) {
+      return { m: m, v: avgOf(list.map(function (a) { return a.ratings[m]; })) };
+    }).sort(function (x, y) { return (x.v == null) - (y.v == null) || x.v - y.v; }).forEach(function (r) {
+      h += '<div class="row"><span>' + face(r.m, 'tiny') + esc(r.m) + '</span><div class="track"><div class="fill" style="width:' + (r.v == null ? 0 : r.v * 10) + '%"></div></div><span>' + (r.v == null ? '–' : r.v.toFixed(1)) + '</span></div>';
+    });
+    h += '<div class="mt8 t2">Average score each person gives. Shortest bar is the toughest critic.</div></div>';
+  }
+  return h + procrastinator(all);
 }
 
 /* ---------- the Procrastinator ----------
@@ -1846,6 +1901,7 @@ function openMember(m) {
     return '<button class="mpick" onclick="openAlbum(' + a.row + ')">' + img(a, 'cover') +
       '<span class="t1">' + esc(a.album) + '</span><span class="t2">' + (soon ? 'Coming ' + esc(fmtDate(a.date)) : a.avg == null || veiled(a) ? esc(a.season) : fmt(a.avg) + ' avg') + '</span></button>';
   }).join('') + '</div>';
+  h += memberMore(m);
   if (own) h += '<div class="mt14"><button class="linkish" onclick="openProfile()">Your settings ›</button></div>';
   document.getElementById('modal').innerHTML = h;
   var sc = document.getElementById('scrim'), was = sc.classList.contains('on');

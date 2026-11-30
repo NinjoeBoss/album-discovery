@@ -543,6 +543,38 @@
   .stat { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; }
   .stat .thumb { width: 64px; height: 64px; }
   .stat .lbl { }
+  /* Stats tabs + Highlights tiles (Nov 30, 2026) */
+  .stsw .seg { display: flex; width: 100%; flex-wrap: nowrap; }
+  .stsw .seg button { flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; padding-left: 6px; padding-right: 6px; }
+  .higrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 4px; }
+  @media (min-width: 720px) { .higrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .hitile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin: 0; padding: 14px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; min-width: 0; }
+  .hitile .thumb { width: 56px; height: 56px; margin-bottom: 8px; box-shadow: 0 2px 6px var(--shadow); }
+  .hitile .lbl { font-size: var(--t-xs); font-weight: 900; text-transform: uppercase; letter-spacing: .8px; }
+  .hitile .hial { font-weight: 800; font-size: var(--t-md); line-height: 1.25; width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .hitile .hiln { font-size: var(--t-sm); color: var(--muted); line-height: 1.3; }
+  .hitile .hiln b { color: var(--ink); }
+  .plist li.plx { display: none; }
+  .mlist { padding: 6px 14px; }
+  .mrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto 14px; gap: 12px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--band); background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+  .mrow:first-child { border-top: 0; }
+  .mrow .face.mini, .mrow .mini { box-shadow: 0 0 0 2px var(--mc); }
+  .mrow .mn { min-width: 0; display: flex; flex-direction: column; }
+  .mrow .mn b { font-size: var(--t-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow .mn small, .mrow .mv small { color: var(--muted); font-size: var(--t-xs); }
+  .mrow .mv { display: flex; flex-direction: column; align-items: flex-end; min-width: 52px; }
+  .mrow .mv b { font-size: var(--t-lg); }
+  .mrow .chev { color: var(--muted); font-size: var(--t-xl); }
+  .mmore { margin-top: 2px; }
+  .plist.all li.plx { display: grid; }
+  .plmore { display: block; width: 100%; margin: 8px 0 0; padding: 10px; border: 0; border-radius: var(--r-sm); background: var(--band); color: var(--plum-text); font: inherit; font-weight: 700; font-size: var(--t-md); cursor: pointer; }
+  .sync .syncrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lbl gap" "pair gap"; column-gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--band); }
+  .sync .syncrow:first-child { border-top: 0; padding-top: 0; }
+  .sync .syncrow .lbl { grid-area: lbl; font-size: var(--t-xs); font-weight: 900; text-transform: uppercase; letter-spacing: 1px; }
+  .sync .syncrow .pair { grid-area: pair; }
+  .sync .syncrow .gap { grid-area: gap; text-align: right; line-height: 1.1; }
+  .sync .syncrow .gap b { display: block; font-size: var(--t-2xl); }
+  .sync .syncrow .gap small { color: var(--muted); font-size: var(--t-xs); }
   .bars .row { display: grid; grid-template-columns: 110px 1fr 40px; gap: 10px; align-items: center; margin: 8px 0; font-size: var(--t-base); font-weight: 700; }
   .bars .track { background: var(--band); border-radius: 99px; height: 16px; overflow: hidden; }
   .bars .fill { background: var(--plum); height: 100%; border-radius: 99px; }
