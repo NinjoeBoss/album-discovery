@@ -61,6 +61,12 @@ function checkScore(score: unknown) {
   if (isNaN(s) || s < 1 || s > 10 || Math.round(s * 4) !== s * 4) fail("Scores must be from 1 to 10 in quarter steps.");
   return s;
 }
+/** Apple's id for the edition tapped in album search (a positive whole number), or null. */
+function appleIdOrNull(v: unknown) {
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 function checkAlbumInput(album: unknown, artist: unknown, year: unknown) {
   const a = clean(album), ar = clean(artist), y = String(year ?? "").trim();
   if (!a) fail("Add the album name.");
@@ -283,7 +289,18 @@ async function fillLookups(rows: any[], budgetMs = LOOKUP_MS) {
     field(r, "cover", () => L.findCover(r.album, r.artist));
     field(r, "apple", () => L.appleAlbumLink(r.album, r.artist));
     if (L.spotifyReady()) field(r, "spotify", () => L.spotifyAlbumLink(r.album, r.artist));
-    field(r, "tracks", () => L.findTracks(r.album, r.artist));
+    // Self check: the list comes from the edition that was tapped when the album was added, and is only
+    // saved if the title, artist and song count all line up (lookups.ts checkedTracks). When it fails,
+    // the reason is kept in kv "trackcheck|<id>" and nothing is saved, so a wrong list never shows.
+    field(r, "tracks", async () => {
+      const c = await L.checkedTracks(r.album, r.artist, r.apple_id);
+      if (c.ok) await sql`delete from club.kv where key = ${"trackcheck|" + r.id}`;
+      else {
+        console.warn(`tracklist check failed for ${r.id} ${r.album} by ${r.artist}: ${c.why}`);
+        await kvSet(`trackcheck|${r.id}`, { album: r.album, artist: r.artist, why: c.why, at: new Date().toISOString() });
+      }
+      return c.tracks;
+    }, (v) => v == null || (Array.isArray(v) && !v.length));
     field(r, "genre", async () => {
       const g = await L.findGenre(r.album, r.artist);
       if (g && g.year && !r.year) { r.year = g.year; await sql`update club.albums set year = ${g.year} where id = ${r.id} and year is null`; }
@@ -330,7 +347,7 @@ async function getData(s: Session | null) {
   const [members, seasons, rows, ratings] = await Promise.all([
     loadMembers(), loadSeasons(),
     sql`select id, kind, to_char(week, 'YYYY-MM-DD') week, album, artist, year, picked_by, cover, spotify, apple,
-               spotify_artist, apple_artist, tracks, genre from club.albums order by id`,
+               spotify_artist, apple_artist, tracks, genre, apple_id from club.albums order by id`,
     sql`select album_id, member, score, fav, least, comment, rated_at from club.ratings`,
   ]);
   await fillLookups(rows);
@@ -472,8 +489,9 @@ async function ratedNote(member: string, id: number) {
 
 /* ---------- New Album Thursday ---------- */
 
-async function submitPick(s: Session, _member: unknown, album: unknown, artist: unknown, year: unknown, cover: unknown, replaceRow: unknown) {
+async function submitPick(s: Session, _member: unknown, album: unknown, artist: unknown, year: unknown, cover: unknown, replaceRow: unknown, appleId?: unknown) {
   const p = checkAlbumInput(album, artist, year);
+  const edition = appleIdOrNull(appleId);
   const today = todayYmd();
   const replace = replaceRow ? Number(replaceRow) : null;
   await ensureWeeks();
@@ -506,9 +524,10 @@ async function submitPick(s: Session, _member: unknown, album: unknown, artist: 
       if (!target) fail("You don't have another turn in the open weeks yet.");
     }
     await tx`update club.albums set album = ${p.album}, artist = ${p.artist}, year = ${p.year || null}, picked_by = ${s.member},
-               cover = ${httpsOrNull(cover)}, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null
+               cover = ${httpsOrNull(cover)}, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null,
+               apple_id = ${edition}
              where id = ${target.id}`;
-    await tx`delete from club.kv where key like ${"miss|%|" + target.id}`;
+    await tx`delete from club.kv where key like ${"miss|%|" + target.id} or key = ${"trackcheck|" + target.id}`;
     return { row: target.id, date: target.week, season: seasonOf(seasons, target.week) };
   });
   await inBackground(notify("picks", {
@@ -530,7 +549,7 @@ async function removePick(s: Session, row: unknown, freeWeek: unknown) {
     if (a.rated) fail(`Someone has already rated ${a.album}, so it can't be removed.`);
     if (a.week < today) fail("That Thursday has already passed.");
     await tx`update club.albums set album = null, artist = null, year = null, cover = null, spotify = null, apple = null,
-               spotify_artist = null, apple_artist = null, tracks = null, genre = null
+               spotify_artist = null, apple_artist = null, tracks = null, genre = null, apple_id = null
                ${freeWeek ? tx`, picked_by = null` : tx``}
              where id = ${id}`;
     await tx`delete from club.ratings where album_id = ${id}`;
@@ -541,8 +560,9 @@ async function removePick(s: Session, row: unknown, freeWeek: unknown) {
 
 /* ---------- "Heard it before" shares ---------- */
 
-async function submitShare(s: Session, album: unknown, artist: unknown, year: unknown, cover: unknown, pickRow: unknown, replaceRow: unknown) {
+async function submitShare(s: Session, album: unknown, artist: unknown, year: unknown, cover: unknown, pickRow: unknown, replaceRow: unknown, appleId?: unknown) {
   const p = checkAlbumInput(album, artist, year);
+  const edition = appleIdOrNull(appleId);
   const today = todayYmd();
   const replace = replaceRow ? Number(replaceRow) : null;
   const result = await locked(async (tx) => {
@@ -571,11 +591,12 @@ async function submitShare(s: Session, album: unknown, artist: unknown, year: un
       const [{ next }] = await tx`select greatest(max(id) + 1, ${SHARE_BASE + 2})::int next from club.albums where kind = 'share'`;
       id = next;
     }
-    await tx`insert into club.albums (id, kind, week, album, artist, year, picked_by, cover)
-             values (${id}, 'share', ${pick.week}, ${p.album}, ${p.artist}, ${p.year || null}, ${s.member}, ${httpsOrNull(cover)})
+    await tx`insert into club.albums (id, kind, week, album, artist, year, picked_by, cover, apple_id)
+             values (${id}, 'share', ${pick.week}, ${p.album}, ${p.artist}, ${p.year || null}, ${s.member}, ${httpsOrNull(cover)}, ${edition})
              on conflict (id) do update set week = excluded.week, album = excluded.album, artist = excluded.artist, year = excluded.year,
-               picked_by = excluded.picked_by, cover = excluded.cover, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null`;
-    await tx`delete from club.kv where key like ${"miss|%|" + id}`;
+               picked_by = excluded.picked_by, cover = excluded.cover, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null,
+               apple_id = excluded.apple_id`;
+    await tx`delete from club.kv where key like ${"miss|%|" + id} or key = ${"trackcheck|" + id}`;
     return { album: p.album, date: pick.week, row: id };
   });
   await inBackground(notify("picks", {
@@ -595,7 +616,7 @@ async function removeShare(s: Session, row: unknown) {
     if (a.rated_by_others) fail(`Someone has already rated ${a.album}, so it can't be removed.`);
     // Keep the row with no album (like the old tab), so share numbers are never reused.
     await tx`update club.albums set album = null, artist = null, year = null, cover = null, spotify = null, apple = null,
-               spotify_artist = null, apple_artist = null, tracks = null where id = ${id}`;
+               spotify_artist = null, apple_artist = null, tracks = null, apple_id = null where id = ${id}`;
     await tx`delete from club.ratings where album_id = ${id}`;
     return { album: a.album };
   });
@@ -873,9 +894,9 @@ async function dispatch(req: any) {
     case "getData": return getData(s);
     case "submitRating": return submitRating(s, a[0], a[1], a[2], a[3], a[4], a[5]);
     case "searchAlbums": return L.searchAlbums(a[0]);
-    case "submitPick": return submitPick(s, a[0], a[1], a[2], a[3], a[4], a[5]);
+    case "submitPick": return submitPick(s, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     case "removePick": return removePick(s, a[0], a[1]);
-    case "submitShare": return submitShare(s, a[0], a[1], a[2], a[3], a[4], a[5]);
+    case "submitShare": return submitShare(s, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     case "removeShare": return removeShare(s, a[0]);
     case "getChat": return getChat(s, a[0], a[1], a[2]);
     case "chatAway": await sql`update club.members set active_at = null where name = ${s.member}`; return true;

@@ -20,7 +20,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
     return Response.json({ results: [{ collectionName: "Test Album", artistName: "Test Artist", artworkUrl100: "https://is1.mzstatic.com/x/100x100bb.jpg", collectionViewUrl: "https://music.apple.com/us/album/test/1", collectionId: 1, collectionExplicitness: "explicit", releaseDate: "2001-01-01", trackCount: 2, primaryGenreName: "Hip-Hop/Rap" }] });
   }
   if (url.includes("itunes.apple.com/lookup?entity=song")) {
-    return Response.json({ results: [{ wrapperType: "track", kind: "song", trackName: "One", discNumber: 1, trackNumber: 1, trackViewUrl: "https://music.apple.com/us/album/test/1?i=11&uo=4" }, { wrapperType: "track", kind: "song", trackName: "Two", discNumber: 1, trackNumber: 2, trackViewUrl: "https://music.apple.com/us/album/test/1?i=12" }] });
+    return Response.json({ results: [{ wrapperType: "collection", collectionId: 1, collectionName: "Test Album", artistName: "Test Artist", trackCount: 2 }, { wrapperType: "track", kind: "song", trackName: "One", discNumber: 1, trackNumber: 1, trackViewUrl: "https://music.apple.com/us/album/test/1?i=11&uo=4" }, { wrapperType: "track", kind: "song", trackName: "Two", discNumber: 1, trackNumber: 2, trackViewUrl: "https://music.apple.com/us/album/test/1?i=12" }] });
   }
   if (url.includes("itunes.apple.com")) return Response.json({ results: [] });
   return realFetch(input, init);
@@ -124,11 +124,12 @@ Deno.test("picks: turn order, one ahead, no repeats, change, remove", async () =
   let d = await call("getData", [], LUKE);
   const lukeSlot = d.slots.find((s: any) => s.turn === "Luke");
   await assertRejects(() => call("submitPick", ["Luke", "Album 7", "Artist 7", "", "", null], LUKE), Error, "already been picked");
-  const r = await call("submitPick", ["Luke", "Test Album", "Test Artist", "2001", "https://is1.mzstatic.com/chosen.jpg", null], LUKE);
+  const r = await call("submitPick", ["Luke", "Test Album", "Test Artist", "2001", "https://is1.mzstatic.com/chosen.jpg", null, 1], LUKE);
   assertEquals(r.row, lukeSlot.row);
   const added = r.data.albums.find((x: any) => x.row === r.row);
   assertEquals(added.cover, "https://is1.mzstatic.com/chosen.jpg");
-  assertEquals(added.tracks, ["One", "Two"]);                 // looked up right away
+  assertEquals(added.tracks, ["One", "Two"]);                 // looked up right away, from the tapped edition, and checked
+  assertEquals((await sql`select apple_id::int id from club.albums where id = ${r.row}`)[0].id, 1);
   assertEquals(added.genre, "Hip Hop");                       // Apple's Hip-Hop/Rap, tidied
   assertEquals(added.apple, "https://music.apple.com/us/album/test/1");
   await assertRejects(() => call("submitPick", ["Luke", "Other", "Band", "", "", null], LUKE), Error, "lined up");
