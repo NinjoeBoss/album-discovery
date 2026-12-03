@@ -110,6 +110,11 @@ jobs:
             if [ "$code" = 200 ] && [ "$(cat /tmp/rest.txt)" != "[]" ]; then echo "::error title=Security check::club.$t can be read with the public key!"; exit 1; fi
             echo "club.$t from outside: http $code (closed)"
           done
+          # Chat photos: the bucket has no policies, so the public key can't list (or read) anything in it.
+          code=$(curl -s -o /tmp/st.txt -w '%{http_code}' --max-time 30 -X POST -H "apikey: $anon" -H "Authorization: Bearer $anon" -H 'Content-Type: application/json' \
+            -d '{"prefix":"chat/","limit":5}' "https://$SUPABASE_PROJECT_REF.supabase.co/storage/v1/object/list/club-photos")
+          if [ "$code" = 200 ] && [ "$(cat /tmp/st.txt)" != "[]" ]; then echo "::error title=Security check::Chat photos can be listed with the public key!"; exit 1; fi
+          echo "chat photos from outside: http $code (closed)"
           echo "::notice title=API::Live at $url"
           # Live chat: join a test channel with the public key and send one broadcast through the
           # REST endpoint (same path the function uses). Only warns: the app falls back to polling.
