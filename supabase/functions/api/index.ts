@@ -684,21 +684,22 @@ async function getChat(s: Session, sinceArg: unknown, gen: unknown, here?: unkno
   const rowOf = (r: any) => ({ id: Number(r.id), time: new Date(r.at).getTime(), name: r.name, text: r.text });
   if (since) {
     const fresh = await sql`select * from club.chat where id > ${since} and text <> '' order by id limit ${CHAT_LOAD + 1}`;
-    if (fresh.length <= CHAT_LOAD) return { last, gen: g, messages: fresh.map(rowOf), full: false };
+    if (fresh.length <= CHAT_LOAD) return { last, gen: g, messages: await withPhotos(fresh.map(rowOf)), full: false };
   }
   const rows = await sql`select * from (select * from club.chat where text <> '' order by id desc limit ${CHAT_LOAD}) t order by id`;
-  return { last, gen: g, messages: rows.map(rowOf), full: true };
+  return { last, gen: g, messages: await withPhotos(rows.map(rowOf)), full: true };
 }
 
 async function postChat(s: Session, textArg: unknown) {
   const text = String(textArg ?? "").replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   if (!text) fail("Type a message first.");
   if (text.length > CHAT_MAX) fail(`Keep messages under ${CHAT_MAX} characters.`);
+  if (/^\[PHOTO\]/.test(text)) await checkPhoto(s, text);
   await rateLimit("chat|" + s.member, CHAT_PER_MINUTE, 60, "Slow down a little. Try again in a minute.");
   return locked(async (tx) => {
     const [r] = await tx`insert into club.chat (id, name, text) select coalesce(max(id), 0) + 1, ${s.member}, ${text} from club.chat returning id, at`;
     return { id: Number(r.id), time: new Date(r.at).getTime(), name: s.member, text };
-  }).then(async (msg) => {
+  }).then(async (msg) => (await withPhotos([msg]))[0]).then(async (msg) => {
     await inBackground(chatPing(msg.id));
     await inBackground(notify("chat", { title: s.member, body: chatPreview(text), tag: "chat", url: "./?go=chat", urgency: "high" }, { except: s.member }));
     return msg;
@@ -712,8 +713,100 @@ async function deleteChat(s: Session, idArg: unknown) {
   if (m.name !== s.member && !s.admin) fail("You can only delete your own messages.");
   await sql`update club.chat set text = '' where id = ${id}`;   // keeps the id, so ids are never reused
   await kvSet("chat|gen", String(Date.now()));
+  const p = PHOTO_RE.exec(m.text);
+  if (p) {
+    await sql`delete from club.kv where key = ${"photourl|" + p[1]}`;
+    await inBackground(storage("DELETE", `/object/${PHOTO_BUCKET}`, { prefixes: [photoPath(p[1])] }).then(() => true));
+  }
   await inBackground(chatPing(id));
   return true;
+}
+
+/* ---------- chat photos ----------
+ * Photos live in the private Storage bucket club-photos (see 20261203000000_chat_photos.sql).
+ * 1. chatPhotoStart: the phone (which has already shrunk the photo to a JPEG) gets a one time upload link
+ *    for a new random name, and sends the file straight to Storage (it never passes through here).
+ * 2. postChat("[PHOTO] <name>#<w>x<h>"): only the member the name was given to can post it, and only
+ *    once it's really in the bucket.
+ * 3. getChat adds `photo`, a signed link that works for 30 days. Links are kept for 20 days so the
+ *    same photo keeps the same address (the phone's own cache can hold on to it); chatPhotos renews
+ *    links for an app that has held on to old ones. */
+const PHOTO_BUCKET = "club-photos";
+const PHOTO_RE = /^\[PHOTO\] ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})#(\d{1,4})x(\d{1,4})$/;
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024, PHOTO_LINK_DAYS = 30, PHOTO_KEEP_HOURS = 20 * 24;
+const photoPath = (name: string) => `chat/${name}.jpg`;
+
+function storageBase() {
+  const base = Deno.env.get("SUPABASE_URL"), key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  return base && key ? { base: base + "/storage/v1", key } : null;
+}
+async function storage(method: string, path: string, body?: unknown) {
+  const st = storageBase();
+  if (!st) fail("Photos aren't set up on the server yet.");
+  const headers: Record<string, string> = { "Content-Type": "application/json", apikey: st!.key };
+  if (st!.key.startsWith("eyJ")) headers.Authorization = "Bearer " + st!.key;
+  const r = await fetch(st!.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+  const txt = await r.text();
+  if (!r.ok) { console.error("storage", method, path.replace(/[0-9a-f-]{36}/, "…"), r.status, txt.slice(0, 300)); fail("Couldn't reach photo storage. Try again in a moment."); }
+  return txt ? JSON.parse(txt) : null;
+}
+
+async function chatPhotoStart(s: Session, wArg: unknown, hArg: unknown) {
+  const w = Number(wArg), h = Number(hArg);
+  if (!(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && w <= 4096 && h <= 4096)) fail("That photo's size looks wrong.");
+  if (!storageBase()) fail("Photos aren't set up on the server yet.");
+  await rateLimit("photo|" + s.member, 20, 600, "That's a lot of photos. Try again in a few minutes.");
+  const name = crypto.randomUUID();
+  const r = await storage("POST", `/object/upload/sign/${PHOTO_BUCKET}/${photoPath(name)}`);
+  if (!r?.url) fail("Couldn't get photo storage ready. Try again in a moment.");
+  await kvSet("photo|" + name, s.member, 24);
+  return { name, upload: storageBase()!.base + r.url, key: Deno.env.get("SUPABASE_ANON_KEY") || "", text: `[PHOTO] ${name}#${w}x${h}` };
+}
+
+async function checkPhoto(s: Session, text: string) {
+  const p = PHOTO_RE.exec(text);
+  if (!p) fail("That photo didn't upload. Try sending it again.");
+  if ((await kvGet("photo|" + p![1])) !== s.member) fail("That photo didn't upload. Try sending it again.");
+  const found = await storage("POST", `/object/list/${PHOTO_BUCKET}`, { prefix: "chat/", search: p![1], limit: 2 });
+  const f = Array.isArray(found) ? found.find((o: any) => o?.name === p![1] + ".jpg") : null;
+  if (!f) fail("That photo didn't finish uploading. Try sending it again.");
+  if (Number(f.metadata?.size) > PHOTO_MAX_BYTES) fail("That photo is too big.");
+}
+
+/** Adds `photo` (a signed link) to every photo message. */
+async function withPhotos<T extends { text: string; photo?: string }>(msgs: T[]): Promise<T[]> {
+  const names = [...new Set(msgs.map((m) => PHOTO_RE.exec(m.text)?.[1]).filter(Boolean) as string[])];
+  if (!names.length) return msgs;
+  const urls = await photoUrls(names);
+  for (const m of msgs) { const n = PHOTO_RE.exec(m.text)?.[1]; if (n && urls[n]) m.photo = urls[n]; }
+  return msgs;
+}
+async function photoUrls(names: string[], renew = false): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (!renew) {
+    const keys = names.map((n) => "photourl|" + n);
+    for (const r of await sql`select key, value from club.kv where key = any(${keys}) and expires > now()`) out[r.key.slice(9)] = r.value;
+  }
+  const missing = names.filter((n) => !out[n]);
+  if (!missing.length || !storageBase()) return out;
+  try {
+    const signed = await storage("POST", `/object/sign/${PHOTO_BUCKET}`, { expiresIn: PHOTO_LINK_DAYS * 86400, paths: missing.map(photoPath) });
+    for (const r of Array.isArray(signed) ? signed : []) {
+      const n = /^chat\/([0-9a-f-]{36})\.jpg$/.exec(String(r?.path || ""))?.[1];
+      if (!n || r.error || !r.signedURL) continue;
+      out[n] = storageBase()!.base + r.signedURL;
+      await kvSet("photourl|" + n, out[n], PHOTO_KEEP_HOURS);
+    }
+  } catch (e) { if (!(e instanceof UserError)) console.error("photoUrls", e); }  // the chat still loads; photos show a placeholder
+  return out;
+}
+/** New links for photos the app couldn't load (its saved links ran out). Only for photos still in the chat. */
+async function chatPhotos(arg: unknown) {
+  const asked = (Array.isArray(arg) ? arg : []).slice(0, 50).map(String);
+  if (!asked.length) return {};
+  const live = await sql`select text from club.chat where text like '[PHOTO] %' and substring(text from 9 for 36) = any(${asked})`;
+  const names = live.map((r) => PHOTO_RE.exec(r.text)?.[1]).filter(Boolean) as string[];
+  return names.length ? photoUrls(names, true) : {};
 }
 
 /* ---------- live chat ----------
@@ -798,7 +891,7 @@ function inBackground(p: Promise<unknown>) {
 }
 
 const short = (t: string, n = 140) => t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
-const chatPreview = (text: string) => /^\[GIF\] https:\/\//.test(text) ? "sent a GIF" : short(text.replace(/\s+/g, " "));
+const chatPreview = (text: string) => /^\[GIF\] https:\/\//.test(text) ? "sent a GIF" : PHOTO_RE.test(text) ? "sent a photo" : short(text.replace(/\s+/g, " "));
 
 async function pushSubscribe(s: Session, sub: any) {
   const endpoint = String(sub?.endpoint || ""), p256dh = String(sub?.keys?.p256dh || ""), auth = String(sub?.keys?.auth || "");
@@ -865,7 +958,7 @@ async function pushCron(secretArg: unknown) {
 
 /* ---------- dispatch ---------- */
 
-const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites"]);
+const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "chatPhotoStart", "setPlatform", "setFavorites"]);
 let liveMarked = false;
 
 async function dispatch(req: any) {
@@ -903,6 +996,8 @@ async function dispatch(req: any) {
     case "chatLive": return chatLive();
     case "postChat": return postChat(s, a[0]);
     case "deleteChat": return deleteChat(s, a[0]);
+    case "chatPhotoStart": return chatPhotoStart(s, a[0], a[1]);
+    case "chatPhotos": return chatPhotos(a[0]);
     case "gifKey": return Deno.env.get("KLIPY_API_KEY") || "";
     case "avatars": return Object.fromEntries((await sql`select name, avatar from club.members where avatar is not null`).map((r) => [r.name, r.avatar]));
     case "faces": return (await kvGet("faces")) || {};

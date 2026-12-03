@@ -2143,7 +2143,7 @@ document.getElementById('scrim').addEventListener('click', function (e) { if (e.
  * one more while Rate or Add Album is open over a tab other than Home, and one more while a popup is open. So back closes the popup, then returns to Home,
  * and only leaves the app from Home. */
 var popupOpen = false, backTimer = null, backWaiting = false;
-function backWanted() { return (D && view !== 'home' ? 1 : 0) + (D && SUBS[view] && subFrom !== 'home' ? 1 : 0) + (flowOpen ? 1 : 0) + (popupOpen ? 1 : 0); }
+function backWanted() { return (D && view !== 'home' ? 1 : 0) + (D && SUBS[view] && subFrom !== 'home' ? 1 : 0) + (flowOpen ? 1 : 0) + (popupOpen ? 1 : 0) + (typeof PHOTO !== 'undefined' && PHOTO.view ? 1 : 0); }
 function backHave() { var st = history.state; return st && st.adLvl ? st.adLvl : 0; }
 /* Called after anything that changes the tab or opens/closes a popup. Batched, so
  * "close popup then switch tab" in one tap settles to one history change. */
@@ -2162,7 +2162,8 @@ function syncBack() {
 }
 window.addEventListener('popstate', function () {
   if (backWaiting) { backWaiting = false; syncBack(); return; } // our own cleanup, not the user
-  if (popupOpen) closeAlbum();
+  if (PHOTO.view) photoClose();
+  else if (popupOpen) closeAlbum();
   else if (flowOpen) closeFlow();
   else if (D && SUBS[view]) show(subFrom);
   else if (D && view !== 'home') show('home');
@@ -3590,7 +3591,10 @@ function chatLoadCache() {
     if (c && Array.isArray(c.msgs)) { CHAT.msgs = c.msgs; CHAT.last = c.last || 0; CHAT.gen = c.gen || ''; CHAT.cached = true; }
   } catch (e) {}
 }
-function chatSaveCache() { storeSet('ad.chat', JSON.stringify({ msgs: CHAT.msgs.slice(-200), last: CHAT.last, gen: CHAT.gen })); }
+function chatSaveCache() {
+  var msgs = CHAT.msgs.slice(-200).map(function (m) { if (!m.local) return m; var c = {}; for (var k in m) if (k !== 'local') c[k] = m[k]; return c; });
+  storeSet('ad.chat', JSON.stringify({ msgs: msgs, last: CHAT.last, gen: CHAT.gen }));
+}
 function chatMe() { return D && D.me ? D.me.name : ''; }
 function chatSeen() { return Number(storeGet('ad.chatSeen') || 0); }
 function chatUnread() {
@@ -3655,13 +3659,13 @@ function chatListHtml() {
     if (newStamp) h += '<div class="day">' + chatStamp(m.time) + '</div>';
     var first = newStamp || prev.name !== m.name;
     var last = !next || next.name !== m.name || stamped(i + 1);
-    var mine = m.name === me, big = !CHAT_GIF_RE.test(m.text) && chatIsEmoji(m.text);
+    var mine = m.name === me, pic = chatIsPic(m), big = !pic && !CHAT_GIF_RE.test(m.text) && chatIsEmoji(m.text);
     var cls = 'msg-row' + (mine ? ' me' : '') + (first ? ' first' : '') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : '');
     var tap = m.failed ? ' onclick="chatRetry(' + m.tmp + ')"' : (mine && m.id ? ' onclick="chatPick(this)"' : '');
     h += '<div class="' + cls + '"' + (m.id ? ' data-id="' + m.id + '"' : '') + '>';
     if (!mine) h += last ? face(m.name, 'mini') : '<span class="gap"></span>';
     h += '<div class="min0">' + (!mine && first ? '<div class="who2">' + esc(m.name) + '</div>' : '') +
-      chatBubble(m.text, tap, last && !big, big) + '</div>';
+      (pic ? chatPhotoBubble(m) : chatBubble(m.text, tap, last && !big, big)) + '</div>';
     if (m.failed) h += '<button class="bang" onclick="chatRetry(' + m.tmp + ')" aria-label="Didn\'t send. Tap to try again">!</button>';
     h += '<time class="ts" aria-hidden="true">' + esc(chatTime(m.time)) + '</time>';
     if (mine && m.id) h += '<button class="del" onclick="chatDelete(' + m.id + ')">Delete</button>';
@@ -3674,11 +3678,14 @@ function chatListHtml() {
   return h;
 }
 
+var PIC_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M20.5 15.5l-4.8-4.6-8.2 8.1"/></svg>';
 var SEND_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>';
 function renderChat() {
   GIF.open = false;
   return '<div class="chat" id="chatList">' + chatListHtml() + '</div>' +
     '<div class="composer"><div id="gifPanel" class="gifpanel" hidden></div><div class="crow">' +
+    '<button class="btn gifbtn picbtn" onclick="photoChoose()" aria-label="Send a photo">' + PIC_ICO + '</button>' +
+    '<input type="file" id="photoIn" accept="image/*" multiple hidden onchange="photoPicked(this)">' +
     '<button class="btn gifbtn" id="gifBtn" onclick="gifToggle()" aria-label="Send a GIF" aria-expanded="false">GIF</button>' +
     '<div class="field' + (CHAT.draft.trim() ? ' has' : '') + '" id="chatField">' +
     '<textarea id="chatBox" rows="1" maxlength="' + CHAT_MAX + '" placeholder="Message the club" aria-label="Message the club"' +
@@ -3696,6 +3703,134 @@ function chatBubble(text, tap, tail, big) {
   var size = w && h ? ' width="' + w + '" height="' + h + '" style="aspect-ratio:' + w + '/' + h + '"' : '';
   return '<div class="bub gif"' + tap + '><img src="' + esc(g[1]) + '" alt="GIF"' + size + ' loading="lazy" decoding="async"></div>';
 }
+
+/* ---------- photos ----------
+ * The photo button opens the phone's own picker (camera roll or camera). Each photo is shrunk on the
+ * phone to a JPEG no bigger than 1600px on its long side, shown in the chat right away, then sent
+ * straight to the club's private photo storage with a one time link from the server (chatPhotoStart).
+ * Only then is the message saved: "[PHOTO] <name>#<width>x<height>". The server adds `photo`, a
+ * signed link that works for 30 days; if a saved link has run out, chatPhotos gets a new one.
+ * Tap a photo to see it full screen (your own photos can be deleted from there). */
+var CHAT_PHOTO_RE = /^\[PHOTO\] ([0-9a-f-]{36})#(\d{1,4})x(\d{1,4})$/;
+var PHOTO_SIDE = 1600, PHOTO_QUALITY = 0.82, PHOTO_AT_ONCE = 6;
+var PHOTO = { renew: {}, tried: {}, timer: null, view: null };
+function chatIsPic(m) { return !!(m.blob || CHAT_PHOTO_RE.test(m.text)); }
+function chatPhotoBubble(m) {
+  var g = CHAT_PHOTO_RE.exec(m.text) || [], name = g[1] || '';
+  var w = m.w || Number(g[2]) || 4, h = m.h || Number(g[3]) || 3;
+  var k = Math.min(240 / w, 300 / h), dw = Math.round(w * k);
+  var size = ' style="width:' + dw + 'px;aspect-ratio:' + w + '/' + h + '"';
+  var tap = m.failed ? ' onclick="chatRetry(' + m.tmp + ')"' : m.id ? ' onclick="photoView(' + m.id + ')"' : '';
+  var src = m.local || m.photo || '';
+  if (!src) { if (name) photoRenew(name); return '<div class="bub photo none"' + size + tap + ' role="img" aria-label="Photo">Photo</div>'; }
+  return '<div class="bub gif photo"' + size + tap + '><img src="' + esc(src) + '" alt="Photo from ' + esc(m.name) + '"' +
+    (name ? ' data-photo="' + name + '" onerror="photoBroken(this)"' : '') + ' loading="lazy" decoding="async"></div>';
+}
+function photoChoose() {
+  if (GIF.open) gifClose();
+  var inp = document.getElementById('photoIn'); if (inp) { inp.value = ''; inp.click(); }
+}
+function photoPicked(inp) {
+  var all = Array.prototype.slice.call(inp.files || []);
+  var files = all.filter(function (f) { return /^image\//.test(f.type) || !f.type; });
+  inp.value = '';
+  if (files.length < all.length) toast(files.length ? 'Skipped the files that aren\'t photos.' : 'That file isn\'t a photo.');
+  if (!files.length) return;
+  if (files.length > PHOTO_AT_ONCE) { toast('Sending the first ' + PHOTO_AT_ONCE + ' photos.'); files = files.slice(0, PHOTO_AT_ONCE); }
+  // One after another, so they land in the chat in the order picked.
+  files.reduce(function (chain, f) {
+    return chain.then(function () {
+      return photoShrink(f).then(function (r) {
+        var p = { tmp: ++CHAT.seq, id: 0, time: Date.now(), name: chatMe(), text: '', pending: true, blob: r.blob, w: r.w, h: r.h, local: URL.createObjectURL(r.blob) };
+        CHAT.pending.push(p);
+        chatRedrawList(true);
+        return new Promise(function (done) { p.done = done; chatPost(p); });
+      }, function (e) { toast(e.message); });
+    });
+  }, Promise.resolve());
+}
+/* Draws the photo onto a canvas at most PHOTO_SIDE on its long side and saves it as a JPEG.
+ * (The phone turns iPhone HEIC photos into something it can draw, and keeps them the right way up.) */
+function photoShrink(file) {
+  return new Promise(function (ok, no) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || !h) { URL.revokeObjectURL(url); no(new Error('That photo couldn\'t be opened.')); return; }
+      var k = Math.min(1, PHOTO_SIDE / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+      var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch); x.drawImage(img, 0, 0, cw, ch);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (b) { if (b) ok({ blob: b, w: cw, h: ch }); else no(new Error('That photo couldn\'t be opened.')); }, 'image/jpeg', PHOTO_QUALITY);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); no(new Error('That file isn\'t a photo this phone can open.')); };
+    img.src = url;
+  });
+}
+/* Gets a one time upload link, sends the file to storage, and hands back the message text to save.
+ * A retry after a failed upload asks for a new link; after a failed save it only saves again. */
+function photoUpload(p) {
+  if (p.text) return Promise.resolve(p.text);
+  return api('chatPhotoStart', [p.w, p.h], 20000).then(function (st) {
+    var headers = { 'Content-Type': 'image/jpeg', 'x-upsert': 'false', 'cache-control': 'max-age=31536000' };
+    if (st.key) headers.apikey = st.key;
+    return fetch(st.upload, { method: 'PUT', headers: headers, body: p.blob }).then(function (r) {
+      if (!r.ok) throw new Error('the upload was refused (' + r.status + ')');
+      p.text = st.text;
+      return st.text;
+    }, function () { throw new Error('couldn\'t upload it. Check your connection.'); });
+  });
+}
+/* A saved photo link that stopped working (they last 30 days): ask for new ones, a few at a time, once each. */
+function photoBroken(img) {
+  var n = img.getAttribute('data-photo');
+  if (!n) return;
+  if (PHOTO.tried[n]) { img.parentNode.classList.add('none'); img.remove(); return; }
+  photoRenew(n);
+}
+function photoRenew(n) {
+  if (PHOTO.tried[n]) return;
+  PHOTO.tried[n] = 1; PHOTO.renew[n] = 1;
+  clearTimeout(PHOTO.timer);
+  PHOTO.timer = setTimeout(function () {
+    var names = Object.keys(PHOTO.renew); PHOTO.renew = {};
+    api('chatPhotos', [names], 15000).then(function (urls) {
+      var changed = false;
+      CHAT.msgs.forEach(function (m) {
+        var g = CHAT_PHOTO_RE.exec(m.text);
+        if (g && urls && urls[g[1]] && m.photo !== urls[g[1]]) { m.photo = urls[g[1]]; delete m.local; changed = true; }
+      });
+      if (changed) { chatSaveCache(); chatRedrawList(); }
+    }, function () {});
+  }, 60);
+}
+/* Full screen photo. Tap anywhere (or back, or Escape) to close. */
+function photoView(id) {
+  var m = CHAT.msgs.filter(function (x) { return x.id === id; })[0];
+  var src = m && (m.local || m.photo); if (!src) return;
+  photoClose(true);
+  var mine = m.name === chatMe() || (D && D.me && D.me.admin);
+  var el = document.createElement('div');
+  el.className = 'pview'; el.id = 'pview';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Photo from ' + m.name);
+  el.innerHTML = '<img src="' + esc(src) + '" alt="Photo from ' + esc(m.name) + '">' +
+    '<div class="pbar"><span class="pwho">' + face(m.name, 'tiny') + ' ' + esc(m.name) + ' · ' + esc(chatTime(m.time)) + '</span>' +
+    (mine ? '<button class="pdel" onclick="event.stopPropagation();chatDelete(' + m.id + ')">Delete</button>' : '') +
+    '<button class="pclose" aria-label="Close">Done</button></div>';
+  el.onclick = function () { photoClose(); };
+  document.body.appendChild(el);
+  PHOTO.view = el;
+  requestAnimationFrame(function () { el.classList.add('on'); });
+  syncBack();
+}
+function photoClose(now) {
+  var el = PHOTO.view; if (!el) return;
+  PHOTO.view = null;
+  if (now || calm()) el.remove();
+  else { el.classList.remove('on'); setTimeout(function () { el.remove(); }, 200); }
+  syncBack();
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && PHOTO.view) photoClose(); });
 
 /* ---------- GIF picker (KLIPY) ----------
  * The GIF button opens a panel above the message box: trending GIFs first, then search as you type.
@@ -4029,16 +4164,21 @@ function chatSendText(text) {
 }
 function chatPost(p) {
   p.pending = true; p.failed = false;
-  api('postChat', [p.text]).then(function (m) {
+  (p.blob ? photoUpload(p) : Promise.resolve(p.text)).then(function (text) {
+    return api('postChat', [text]);
+  }).then(function (m) {
     CHAT.pending = CHAT.pending.filter(function (x) { return x !== p; });
+    if (p.local) m.local = p.local;   // keep showing the copy already on this phone (no flash while the sent one loads)
     if (!CHAT.msgs.some(function (x) { return x.id === m.id; })) CHAT.msgs.push(m);
     CHAT.msgs.sort(function (a, b) { return a.id - b.id; });
     chatSaveCache(); chatRedrawList(true);
     chatPoll(); // picks up anything someone else said at the same moment
+    if (p.done) { p.done(); p.done = null; }
   }, function (e) {
+    if (p.done) { p.done(); p.done = null; }
     p.pending = false; p.failed = true;
     chatRedrawList();
-    toast('That message didn\'t send: ' + (e.message || 'something went wrong'));
+    toast((p.blob ? 'That photo didn\'t send: ' : 'That message didn\'t send: ') + (e.message || 'something went wrong'));
   });
 }
 function chatRetry(tmp) {
@@ -4053,6 +4193,7 @@ function chatPick(bub) {
   if (!was) row.classList.add('sel');
 }
 function chatDelete(id) {
+  photoClose(true);
   var keep = CHAT.msgs.slice();
   CHAT.msgs = CHAT.msgs.filter(function (m) { return m.id !== id; });
   chatSaveCache(); chatRedrawList();
