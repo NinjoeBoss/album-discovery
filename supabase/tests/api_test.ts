@@ -172,6 +172,58 @@ Deno.test("chat: load, post, delete, rate limit", async () => {
   Deno.env.delete("SUPABASE_URL"); Deno.env.delete("SUPABASE_ANON_KEY");
 });
 
+Deno.test("chat photos: upload link, post, signed link, delete", async () => {
+  // No Storage settings: photos say so instead of failing oddly.
+  await assertRejects(() => call("chatPhotoStart", [800, 600]), Error, "aren't set up");
+  const stored = new Set<string>(), calls: string[] = [], before = globalThis.fetch;
+  Deno.env.set("SUPABASE_URL", "https://abc.supabase.co"); Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "eyJservice"); Deno.env.set("SUPABASE_ANON_KEY", "anon-key");
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input?.url || input);
+    if (!url.startsWith("https://abc.supabase.co/storage/v1/")) return before(input, init);
+    const path = url.slice("https://abc.supabase.co/storage/v1".length), body = init?.body ? JSON.parse(init.body) : null;
+    calls.push(init.method + " " + path.replace(/[0-9a-f-]{36}/, "ID"));
+    assertEquals(init.headers.apikey, "eyJservice"); assertEquals(init.headers.Authorization, "Bearer eyJservice");
+    let m = /^\/object\/upload\/sign\/club-photos\/(chat\/[0-9a-f-]{36}\.jpg)$/.exec(path);
+    if (m) return Response.json({ url: `/object/upload/sign/club-photos/${m[1]}?token=t1`, token: "t1" });
+    if (path === "/object/list/club-photos") {
+      const hit = [...stored].filter((n) => n.includes(body.search)).map((n) => ({ name: n.slice(5), metadata: { size: 120000 } }));
+      return Response.json(hit);
+    }
+    if (path === "/object/sign/club-photos") return Response.json(body.paths.map((p: string) => ({ path: p, signedURL: `/object/sign/club-photos/${p}?token=s${calls.length}`, error: null })));
+    if (path === "/object/club-photos" && init.method === "DELETE") { body.prefixes.forEach((p: string) => stored.delete(p)); return Response.json([]); }
+    return new Response("nope", { status: 400 });
+  }) as typeof fetch;
+  try {
+    await assertRejects(() => call("chatPhotoStart", [0, 600]), Error, "size looks wrong");
+    const st = await call("chatPhotoStart", [800, 600], LUKE);
+    assert(/^https:\/\/abc\.supabase\.co\/storage\/v1\/object\/upload\/sign\/club-photos\/chat\/[0-9a-f-]{36}\.jpg\?token=t1$/.test(st.upload), st.upload);
+    assertEquals(st.key, "anon-key"); assertEquals(st.text, `[PHOTO] ${st.name}#800x600`);
+    // Not uploaded yet, someone else's name, or a made up name: refused.
+    await assertRejects(() => call("postChat", [st.text], LUKE), Error, "didn't finish uploading");
+    stored.add(`chat/${st.name}.jpg`);
+    await assertRejects(() => call("postChat", [st.text], JON), Error, "didn't upload");
+    await assertRejects(() => call("postChat", ["[PHOTO] 11111111-1111-4111-8111-111111111111#1x1"], LUKE), Error, "didn't upload");
+    await assertRejects(() => call("postChat", ["[PHOTO] not a photo"], LUKE), Error, "didn't upload");
+    const msg = await call("postChat", [st.text], LUKE);
+    assert(msg.photo && msg.photo.startsWith(`https://abc.supabase.co/storage/v1/object/sign/club-photos/chat/${st.name}.jpg?token=`), msg.photo);
+    // The same link comes back while it's kept (so the phone can cache the picture).
+    const c = await call("getChat", [0, ""]);
+    const got = c.messages.find((m: any) => m.id === msg.id);
+    assertEquals(got.photo, msg.photo);
+    assertEquals(calls.filter((x) => x.startsWith("POST /object/sign")).length, 1);
+    // Renewing gives a fresh link, only for photos still in the chat.
+    const fresh = await call("chatPhotos", [[st.name, "11111111-1111-4111-8111-111111111111"]]);
+    assertEquals(Object.keys(fresh), [st.name]); assert(fresh[st.name] !== msg.photo);
+    // Deleting the message removes the file too.
+    await call("deleteChat", [msg.id], LUKE);
+    assertEquals(stored.size, 0);
+    assertEquals(await call("chatPhotos", [[st.name]]), {});
+  } finally {
+    globalThis.fetch = before;
+    Deno.env.delete("SUPABASE_URL"); Deno.env.delete("SUPABASE_SERVICE_ROLE_KEY"); Deno.env.delete("SUPABASE_ANON_KEY");
+  }
+});
+
 Deno.test("sign in with a code, app key, sign out", async () => {
   sentMail.length = 0;
   const r = await call("requestCode", ["Nathan"], "");
