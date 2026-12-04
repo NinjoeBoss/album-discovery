@@ -3,7 +3,7 @@ on:
   push:
     branches: [chat-announcement]
 jobs:
-  post:
+  notify:
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -11,8 +11,10 @@ jobs:
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
       - run: |
           set -euo pipefail
-          db_url=$(bash .github/scripts/supabase_db_url.sh)
-          echo "::add-mask::$db_url"
-          psql "$db_url" -v ON_ERROR_STOP=1 -f .github/oneoff/chat-announcement.sql
+          DB_URL=$(bash .github/scripts/supabase_db_url.sh); export DB_URL
+          echo "::add-mask::$DB_URL"
+          deno run -A .github/oneoff/notify.ts
