@@ -273,6 +273,21 @@ Deno.test("phone notifications: subscribe, prefs, chat, ratings, test, cron", as
   }
 });
 
+Deno.test("album theme: week switch, own album wins, saved to the account", async () => {
+  assertEquals((await call("getData")).me.theme, null);
+  assertEquals(await call("setAlbumTheme", [{ week: true }]), { week: true, album: null });
+  const own = { album: "Blurryface", artist: "Twenty One Pilots", year: "2015", cover: "https://is1.mzstatic.com/b/600x600bb.jpg" };
+  const saved = await call("setAlbumTheme", [{ week: true, album: { ...own, extra: "x" } }]);
+  assertEquals(saved, { week: true, album: own });
+  assertEquals((await call("getData")).me.theme, { week: true, album: own });
+  assertEquals((await call("getData", [], LUKE)).me.theme, null);   // only your own
+  await assertRejects(() => call("setAlbumTheme", [{ week: false, album: { ...own, cover: "https://evil.example.com/x.jpg" } }]), Error, "no cover art");
+  await assertRejects(() => call("setAlbumTheme", [{ album: { album: "", cover: own.cover } }]), Error, "Pick an album");
+  await assertRejects(() => call("setAlbumTheme", ["nope"]), Error, "Send a theme");
+  assertEquals(await call("setAlbumTheme", [{ week: false, album: null }]), null);
+  assertEquals((await call("getData")).me.theme, null);
+});
+
 Deno.test("top 4 favorites: only rated club albums, order, checks, shown to everyone", async () => {
   const d0 = await call("getData");
   assertEquals(d0.favorites.Jonathan, []);

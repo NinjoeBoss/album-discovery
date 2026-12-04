@@ -106,6 +106,27 @@ async function setFavorites(s: Session, list: unknown) {
   await sql`update club.members set favorites = ${sql.json(out)} where name = ${s.member}`;
   return out;
 }
+/** A member's album theme as the app reads it: { week, album } or null for the club's usual purple. */
+function themeOut(t: any) {
+  if (!t || typeof t !== "object") return null;
+  const a = t.album && typeof t.album === "object" && coverOrEmpty(t.album.cover)
+    ? { album: clean(t.album.album).slice(0, 200), artist: clean(t.album.artist).slice(0, 200), year: clean(t.album.year).slice(0, 10), cover: coverOrEmpty(t.album.cover) }
+    : null;
+  return t.week || a ? { week: !!t.week, album: a } : null;
+}
+/** Saves the album theme: week = follow this week's pick, album = the member's own choice (wins over week). */
+async function setAlbumTheme(s: Session, t: unknown) {
+  if (!t || typeof t !== "object") fail("Send a theme.");
+  const x = t as any;
+  if (x.album != null) {
+    if (typeof x.album !== "object" || !clean(x.album.album)) fail("Pick an album for your theme.");
+    if (!coverOrEmpty(x.album.cover)) fail("That album has no cover art to take colors from. Try another edition.");
+  }
+  const out = themeOut({ week: !!x.week, album: x.album || null });
+  await rateLimit("theme|" + s.member, 60, 600, "That's a lot of changes. Try again in a few minutes.");
+  await sql`update club.members set theme = ${out ? sql.json(out) : null} where name = ${s.member}`;
+  return out;
+}
 const httpsOrNull = (u: unknown) => /^https:\/\//.test(String(u || "")) ? String(u).slice(0, 500) : null;
 
 /** Runs fn inside one transaction that holds the club write lock (same role as Apps Script's LockService). */
@@ -393,7 +414,7 @@ async function getData(s: Session | null) {
   }));
 
   const me = s ? members.find((m) => m.name === s.member) : null;
-  const [mp] = s ? await sql`select push_prefs from club.members where name = ${s.member}` : [];
+  const [mp] = s ? await sql`select push_prefs, theme from club.members where name = ${s.member}` : [];
   const favRows = await sql`select name, favorites from club.members`;
   const rated = new Set(rows.filter((r) => r.album && ratings.some((x) => x.album_id === r.id && x.score != null)).map((r) => normName(r.album) + "|" + normName(r.artist)));
   const favorites = Object.fromEntries(names.map((n) => [n, (favRows.find((r) => r.name === n)?.favorites || [])
@@ -401,7 +422,7 @@ async function getData(s: Session | null) {
   return {
     season: seasonOf(seasons, today), currentSeason: seasonOf(seasons, today),
     seasons: seasons.map((x) => ({ name: x.name, start: x.start, count: perSeason[x.name] || 0 })),
-    me: { email: me?.email || "", name: me?.name || "", admin: !!me?.is_admin, platform: me?.platform || "", push: pushPrefs(mp?.push_prefs) },
+    me: { email: me?.email || "", name: me?.name || "", admin: !!me?.is_admin, platform: me?.platform || "", push: pushPrefs(mp?.push_prefs), theme: themeOut(mp?.theme) },
     members: names,
     albums,
     shared: rows.filter((r) => r.kind === "share" && r.album).map((r) => shape(r, 0)),
@@ -865,7 +886,7 @@ async function pushCron(secretArg: unknown) {
 
 /* ---------- dispatch ---------- */
 
-const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites"]);
+const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites", "setAlbumTheme"]);
 let liveMarked = false;
 
 async function dispatch(req: any) {
@@ -913,6 +934,7 @@ async function dispatch(req: any) {
       return p;
     }
     case "setFavorites": return setFavorites(s, a[0]);
+    case "setAlbumTheme": return setAlbumTheme(s, a[0]);
     case "songLinks": return songLinks(a[0], a[1], a[2]);
     case "previews": return previews(a[0]);
     case "appKey": return appKey(s);

@@ -90,7 +90,7 @@ function applyTheme(animate) {
   if (root.getAttribute('data-theme') === (dark ? 'dark' : 'light')) return;
   if (animate && !calm()) { root.classList.add('theming'); setTimeout(function () { root.classList.remove('theming'); }, 350); }
   root.setAttribute('data-theme', dark ? 'dark' : 'light');
-  var meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.setAttribute('content', dark ? '#181524' : '#1e1b2e');
+  themeMeta();
   // redraw what's on screen so member colors switch too
   if (!D || !storeGet('ad.session')) { if (typeof signState !== 'undefined' && document.querySelector('.signin .who, .signin .codebox')) renderSignIn(); return; }
   var av = document.getElementById('avatar'); if (rateState.member) av.style.background = color(rateState.member);
@@ -113,6 +113,197 @@ if (window.matchMedia) {
   var mq = matchMedia('(prefers-color-scheme: dark)'), onSys = function () { if (themePref() === 'auto') applyTheme(true); };
   if (mq.addEventListener) mq.addEventListener('change', onSys); else if (mq.addListener) mq.addListener(onSys);
 }
+
+/* ---------- album colors ----------
+ * Each member can color the app from an album cover, saved to their account (me.theme):
+ *   week:  follow this week's club pick, so the look changes every Thursday
+ *   album: an album they chose themselves; when set it overrides the weekly pick
+ * Only the club purples change (accent, header bar, page tint). Member colors, medals, gold stars and the
+ * score scale keep their meaning. Every color is nudged until text on it passes WCAG AA contrast, so pale or
+ * muddy covers still read well. The finished CSS is kept on this phone so the next launch draws it at once. */
+function rgbHsl(c) {
+  var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+  if (mx !== mn) {
+    var d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6;
+  }
+  return [h, s, l];
+}
+function hslRgb(h, s, l) {
+  var f = function (p, q, t) { if (t < 0) t += 1; if (t > 1) t -= 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  if (!s) return [l * 255, l * 255, l * 255].map(Math.round);
+  var q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  return [f(p, q, h + 1 / 3), f(p, q, h), f(p, q, h - 1 / 3)].map(function (x) { return Math.round(x * 255); });
+}
+function relLum(c) { return c.map(function (v) { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }).reduce(function (t, v, i) { return t + v * [.2126, .7152, .0722][i]; }, 0); }
+function contrast(a, b) { var x = relLum(a), y = relLum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
+/* Steps the lightness (dir -1 darker, +1 lighter) from L until the color reaches the contrast target against bg. */
+function fitL(h, s, L, dir, bg, target) {
+  var c = hslRgb(h, s, L);
+  while (contrast(c, bg) < target && L > .02 && L < .98) { L += dir * .015; c = hslRgb(h, s, L); }
+  return c;
+}
+function hex(c) { return '#' + c.map(function (v) { return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2); }).join(''); }
+function buildAlbumTheme(rgb) {
+  var hs = rgbHsl(rgb.split(' ').map(Number)), h = hs[0], s = hs[1] < .1 ? .05 : hs[1]; // nearly gray covers stay a calm gray
+  var S = function (cap) { return Math.min(s, cap); }, W = [255, 255, 255], C = function (c, a) { return 'rgba(' + c.join(',') + ',' + a + ')'; };
+  // light mode
+  var bar = hslRgb(h, S(.5), .12), canvas = hslRgb(h, S(.32), .935), deep2 = fitL(h, S(.55), .3, -1, W, 8);
+  var L = {
+    '--ink': hex(hslRgb(h, S(.3), .13)), '--plum': hex(deep2), '--plum2': hex(fitL(h, S(.8), .48, -1, W, 4.8)),
+    '--canvas': hex(canvas), '--band': hex(hslRgb(h, S(.32), .965)), '--line': hex(hslRgb(h, S(.25), .86)),
+    '--muted': hex(fitL(h, S(.15), .4, -1, canvas, 4.8)), '--bar': hex(bar), '--plum-text': hex(deep2),
+    '--plum2-bg': hex(fitL(h, S(.7), .46, -1, W, 4.6)), '--shadow': C(bar, .14), '--scrim': C(bar, .6), '--lift': C(bar, .26),
+    '--deep': hex(bar), '--deep2': hex(deep2), '--hglow': hslRgb(h, S(.6), .5).join(' ')
+  };
+  // dark mode
+  var card = hslRgb(h, S(.25), .13), dbar = hslRgb(h, S(.4), .085);
+  var Dk = {
+    '--ink': hex(hslRgb(h, S(.25), .93)), '--plum': hex(fitL(h, S(.5), .36, -1, W, 4.8)), '--plum2': hex(fitL(h, S(.75), .7, 1, card, 5)),
+    '--canvas': hex(hslRgb(h, S(.3), .065)), '--card': hex(card), '--band': hex(hslRgb(h, S(.25), .17)), '--line': hex(hslRgb(h, S(.22), .24)),
+    '--muted': hex(fitL(h, S(.18), .66, 1, card, 5)), '--bar': hex(dbar), '--plum-text': hex(fitL(h, S(.6), .82, 1, card, 9)),
+    '--plum2-bg': hex(fitL(h, S(.6), .44, -1, W, 4.6)), '--shadow': 'rgba(0,0,0,.45)', '--scrim': C(hslRgb(h, S(.3), .04), .7)
+  };
+  var css = function (o) { return Object.keys(o).map(function (k) { return k + ':' + o[k]; }).join(';'); };
+  return { css: 'html.albumtheme{' + css(L) + '}html.albumtheme[data-theme="dark"]{' + css(Dk) + '}', bar: [hex(bar), hex(dbar)], accent: L['--plum2'] };
+}
+
+var themePending; // a choice not yet confirmed by the server (a load already on its way can't undo it)
+var themeMsg = '';
+function themeConf() { return (D && D.me && D.me.theme) || null; }
+/* The album the colors come from right now, and why: 'own' or 'week'. */
+function themeSource() {
+  var t = themeConf(); if (!t) return null;
+  if (t.album && t.album.cover) return { a: t.album, why: 'own' };
+  if (t.week) { var w = thisWeek(); if (w && w.cover) return { a: w, why: 'week' }; }
+  return null;
+}
+function themeCached() { try { return JSON.parse(storeGet('ad.albumTheme') || 'null'); } catch (e) { return null; } }
+var themeSeq = 0;
+function applyAlbumTheme() {
+  var src = themeSource(), seq = ++themeSeq;
+  if (!src) { setThemeCss(null); return; }
+  var have = themeCached();
+  if (have && have.cover === src.a.cover && have.v === 1) { setThemeCss(have); return; }
+  coverRgb(src.a.cover, function (rgb) {
+    if (seq !== themeSeq) return; // changed again meanwhile
+    if (!rgb) { themeMsg = 'Couldn\'t read the colors of that cover, so the usual purple is showing.'; setThemeCss(null); refreshThemeNote(); return; }
+    var t = buildAlbumTheme(rgb); t.cover = src.a.cover; t.v = 1;
+    storeSet('ad.albumTheme', JSON.stringify(t));
+    setThemeCss(t); refreshThemeNote();
+  });
+}
+function setThemeCss(t) {
+  var root = document.documentElement, el = document.getElementById('albumTheme'), css = t ? t.css : '';
+  if (!(el ? el.textContent === css : !t)) {
+    if (!calm()) { root.classList.add('theming'); setTimeout(function () { root.classList.remove('theming'); }, 350); }
+    if (!t) { if (el) el.remove(); storeDel('ad.albumTheme'); }
+    else { if (!el) { el = document.createElement('style'); el.id = 'albumTheme'; document.head.appendChild(el); } el.textContent = css; }
+  }
+  root.classList.toggle('albumtheme', !!t);
+  themeMeta();
+}
+/* The phone's status bar color follows the header bar. */
+function themeMeta() {
+  var dark = document.documentElement.getAttribute('data-theme') === 'dark', t = document.documentElement.classList.contains('albumtheme') && themeCached();
+  var meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.setAttribute('content', t ? t.bar[dark ? 1 : 0] : dark ? '#181524' : '#1e1b2e');
+}
+/* Saves right away on screen, then to the account. Goes back if the server says no. */
+function saveAlbumTheme(next) {
+  if (!D || !D.me) return;
+  var before = D.me.theme || null;
+  themePending = next; themeMsg = '';
+  D.me.theme = next; storeSet('ad.data', JSON.stringify(D));
+  applyAlbumTheme(); refreshProfileTheme();
+  api('setAlbumTheme', [next || { week: false, album: null }]).then(function (saved) {
+    if (themePending === next) { themePending = undefined; D.me.theme = saved; storeSet('ad.data', JSON.stringify(D)); }
+  }, function (e) {
+    if (themePending !== next) return;
+    themePending = undefined;
+    D.me.theme = before; storeSet('ad.data', JSON.stringify(D));
+    applyAlbumTheme(); themeMsg = 'Couldn\'t save: ' + errText(e); refreshProfileTheme();
+  });
+}
+function themeWeekToggle() {
+  var t = themeConf() || { week: false, album: null }, next = { week: !t.week, album: t.album || null };
+  saveAlbumTheme(next.week || next.album ? next : null);
+}
+function themeClear() {
+  var t = themeConf() || {};
+  saveAlbumTheme(t.week ? { week: true, album: null } : null);
+}
+function themeNowText() {
+  var src = themeSource(), t = themeConf() || {};
+  if (themeMsg) return themeMsg;
+  if (!src) return t.week ? 'This week\'s pick has no cover yet, so the usual purple is showing.' : 'Showing the club\'s usual purple.';
+  return 'Showing the colors of ' + src.a.album + (src.why === 'week' ? ', this week\'s pick.' : '.');
+}
+function albumThemeBox() {
+  var t = themeConf() || {}, own = t.album;
+  var h = '<div class="pushlist"><button class="pushrow" role="switch" aria-checked="' + !!t.week + '" onclick="themeWeekToggle()">' +
+    '<span><b>Match this week\'s pick</b><small>' + (own ? 'On hold while your own album below is set' : 'Colors change every Thursday with the new album') + '</small></span>' +
+    '<i class="tgl' + (t.week ? ' on' : '') + '"></i></button></div>';
+  if (own) h += '<div class="mt10 next themeown">' + img(own, 'thumb') + '<div><div class="eyebrow">Your own album</div><div class="t1">' + esc(own.album) + '</div>' +
+    '<div class="t2">' + esc(own.artist) + '</div></div><div class="vstack6"><button class="btn ghost" onclick="openThemePick()">Change</button>' +
+    '<button class="btn ghost" onclick="themeClear()">Clear</button></div></div>';
+  else h += '<div class="mt10"><button class="btn ghost" onclick="openThemePick()">Pick your own album</button><div class="mt6 t2">Any album you like. It overrides this week\'s pick until you clear it.</div></div>';
+  return '<div id="themeBox">' + h + '<div class="mt8 t2" id="themeNote">' + esc(themeNowText()) + '</div></div>';
+}
+function refreshThemeNote() { var el = document.getElementById('themeNote'); if (el) el.textContent = themeNowText(); }
+function refreshProfileTheme() { var el = document.getElementById('themeBox'); if (el) el.outerHTML = albumThemeBox(); }
+
+/* Picking your own album: search Apple's catalog (same search as Add Album), or one tap on this week's pick or your Top 4. */
+var themePick = { query: '', results: null, busy: false, err: '' };
+function openThemePick() {
+  if (!rateState.member) return;
+  memberOpen = null;
+  var P = themePick, me = rateState.member, quick = [], seen = {};
+  var add = function (a) { var k = favKey(a.album, a.artist); if (a.cover && !seen[k]) { seen[k] = 1; quick.push(a); } };
+  var w = thisWeek(); if (w) add(w);
+  favsOf(me).forEach(add);
+  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button><div class="pr40"><div class="eyebrow">Appearance</div>' +
+    '<h2 class="mt4 mb6">Album colors</h2><div class="t2">Pick any album and the app takes its colors from the cover. It overrides this week\'s pick until you clear it.</div></div>';
+  if (quick.length) h += '<div class="mt14 section-title ml0">Quick picks</div><div class="results">' + quick.map(function (a, i) {
+    return '<button class="res" onclick="themeChooseQuick(' + i + ')">' + img(a, 'cover') + '<div class="info"><div class="t1">' + esc(a.album) + '</div><div class="t2">' + esc(a.artist) + '</div>' +
+      '<span class="tag">' + (a === w ? 'This week\'s pick' : 'In your Top 4') + '</span></div></button>';
+  }).join('') + '</div>';
+  P.quick = quick;
+  h += '<div class="mt14 section-title ml0">Search</div><form class="searchrow" onsubmit="themeSearch();return false">' +
+    '<input type="search" id="themeQ" placeholder="Album or artist" value="' + esc(P.query) + '" autocomplete="off">' +
+    '<button class="btn primary"' + (P.busy ? ' disabled' : '') + '>' + (P.busy ? 'Searching…' : 'Search') + '</button></form>';
+  if (P.err) h += '<div class="msg err">' + esc(P.err) + '</div>';
+  if (P.results) h += P.results.length ? '<div class="results">' + P.results.map(function (r, i) {
+    return '<button class="res" onclick="themeChooseResult(' + i + ')"' + (r.cover ? '' : ' disabled') + '>' + img(r, 'cover') + '<div class="info"><div class="t1">' + esc(r.album) + '</div>' +
+      '<div class="t2">' + esc(r.artist) + (r.year ? ' · ' + esc(r.year) : '') + '</div>' + (r.cover ? '' : '<span class="tag">No cover</span>') + '</div></button>';
+  }).join('') + '</div>' : '<div class="note">Nothing found. Try fewer words.</div>';
+  h += '<div class="mt16 actions"><button class="btn ghost" onclick="themePickDone()">Back</button></div>';
+  var sc = document.getElementById('scrim'), was = sc.classList.contains('on'), y = sc.scrollTop;
+  document.getElementById('modal').innerHTML = h;
+  openScrim();
+  if (was) sc.scrollTop = y;
+}
+function themePickDone() { themePick = { query: '', results: null, busy: false, err: '' }; openProfile(); }
+function themeSearch() {
+  var q = ((document.getElementById('themeQ') || {}).value || '').trim();
+  themePick.query = q; themePick.err = '';
+  if (q.length < 2) { themePick.err = 'Type at least two letters.'; openThemePick(); return; }
+  themePick.busy = true; openThemePick();
+  api('searchAlbums', [q]).then(function (list) {
+    themePick.busy = false; themePick.results = list || [];
+    if (document.getElementById('themeQ')) openThemePick();
+  }, function (e) {
+    themePick.busy = false; themePick.err = errText(e);
+    if (document.getElementById('themeQ')) openThemePick();
+  });
+}
+function themeChoose(a) {
+  var t = themeConf() || {};
+  saveAlbumTheme({ week: !!t.week, album: { album: a.album, artist: a.artist || '', year: String(a.year || ''), cover: a.cover } });
+  themePickDone();
+}
+function themeChooseQuick(i) { var a = themePick.quick && themePick.quick[i]; if (a) themeChoose(a); }
+function themeChooseResult(i) { var a = themePick.results && themePick.results[i]; if (a && a.cover) themeChoose(a); }
 
 /* ---------- preferred streaming platform ---------- */
 
@@ -593,6 +784,7 @@ function prep(data) {
   // The app always opens on the active season. A season picked in the dropdown sticks until the app is closed.
   if (!seasonPicked || (!isAll() && seasonNames().indexOf(seasonSel) < 0)) seasonSel = D.currentSeason;
   D.me = D.me || { email: '', name: '' };
+  if (themePending !== undefined) D.me.theme = themePending; // this phone's newer choice wins over a load that started before it
   rateState.member = D.members.indexOf(D.me.name) >= 0 ? D.me.name : null;
   buildRanks();
   renderSeasonSelect();
@@ -604,6 +796,7 @@ function prep(data) {
   if (pic) av.innerHTML = '<img src="' + esc(pic) + '" alt="" onerror="this.parentNode.textContent=\'' + jsq(rateState.member.charAt(0)) + '\'">';
   else av.textContent = rateState.member ? rateState.member.charAt(0) : '?';
   av.title = rateState.member ? rateState.member + ' · ' + D.me.email : 'Not signed in as a member';
+  applyAlbumTheme();
 }
 
 /* Shown on Rate and Add Album when this Google account isn't one of the members. */
@@ -1819,6 +2012,7 @@ function openProfile() {
   h += '<div class="ml0 section-title">Notifications</div><div id="pushBox">' + pushBox() + '</div>';
   h += '<div class="ml0 section-title">Scores before I rate</div>' + veilSeg();
   h += '<div class="ml0 section-title">Appearance</div>' + themeSeg();
+  h += '<div class="ml0 section-title">Album colors</div>' + albumThemeBox();
   h += '<div class="mt18 actions"><button class="btn ghost" onclick="signOut()">Sign out</button></div>';
   document.getElementById('modal').innerHTML = h;
   openScrim();
@@ -2225,12 +2419,12 @@ function pickColor(d) {
   if (luma < 70) c = c.map(function (x) { return x + (255 - x) * .3; }); // lift very dark covers so the glow shows
   return c.map(function (x) { return Math.round(x); }).join(' ');
 }
-function artColor(a, cb) {
+/* The main color of a cover as "r g b", or null if it can't be read. Cached on this phone by cover address. */
+function coverRgb(cover, cb) {
   if (!ART) { try { ART = JSON.parse(storeGet('ad.artColors') || '{}'); } catch (e) { ART = {}; } }
-  var fallback = hexRgb(color(a.pickedBy, true));
-  if (!a.cover) { cb(fallback); return; }
-  if (ART[a.cover]) { cb(ART[a.cover]); return; }
-  var small = a.cover.replace(/\/\d+x\d+[a-z-]*\.(jpg|jpeg|png|webp)$/i, '/40x40bb.jpg');
+  if (!cover) { cb(null); return; }
+  if (ART[cover]) { cb(ART[cover]); return; }
+  var small = cover.replace(/\/\d+x\d+[a-z-]*\.(jpg|jpeg|png|webp)$/i, '/40x40bb.jpg');
   var im = new Image();
   im.crossOrigin = 'anonymous';
   im.onload = function () {
@@ -2238,12 +2432,16 @@ function artColor(a, cb) {
       var c = document.createElement('canvas'); c.width = c.height = 24;
       var x = c.getContext('2d'); x.drawImage(im, 0, 0, 24, 24);
       var rgb = pickColor(x.getImageData(0, 0, 24, 24).data);
-      ART[a.cover] = rgb; storeSet('ad.artColors', JSON.stringify(ART));
+      ART[cover] = rgb; storeSet('ad.artColors', JSON.stringify(ART));
       cb(rgb);
-    } catch (e) { cb(fallback); }
+    } catch (e) { cb(null); }
   };
-  im.onerror = function () { cb(fallback); };
+  im.onerror = function () { cb(null); };
   im.src = small;
+}
+function artColor(a, cb) {
+  var fallback = hexRgb(color(a.pickedBy, true));
+  coverRgb(a.cover, function (rgb) { cb(rgb || fallback); });
 }
 function albumGlow(a) {
   var m = document.getElementById('modal');
@@ -3549,6 +3747,7 @@ function signedOut() {
   storeDel('ad.appKey'); adApplyAppKey();
   pushDropLocal();
   storeDel('ad.session'); storeDel('ad.data'); storeDel('ad.platform'); storeDel('ad.platformSync');
+  themePending = undefined; setThemeCss(null);
   storeDel('ad.chat'); clearTimeout(CHAT.timer); liveStop(); CHAT = { msgs: [], pending: [], last: 0, gen: '', cached: false, fresh: false, draft: '', timer: null, busy: false, seq: 0 };
   D = null; closeAlbum(); syncBack();
   signState = { members: null, name: null, hint: '', busy: false, err: '' };
