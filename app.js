@@ -903,8 +903,8 @@ function renderHome() {
   var glow = (ART && a.cover && ART[a.cover]) || hexRgb(color(a.pickedBy, true));
   // Tapping the cover (or the row of faces) opens the full album popup: everyone's scores, songs and comments.
   var open = ' onclick="openAlbum(' + a.row + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openAlbum(' + a.row + ')}" role="button" tabindex="0"';
-  var h = installCard() + '<div class="card hero" data-row="' + a.row + '" style="--glow:' + glow + '"><div class="hart open fmtd fmt-' + myFormat() + '"' + open + ' aria-label="See everyone\'s ratings for ' + esc(a.album) + '">' +
-    (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + '<span class="hmedia">' + mediaBits(myFormat()) + '</span>' + img(a, 'cover') + '</div><div>' +
+  var h = installCard() + '<div class="card hero" data-row="' + a.row + '" style="--glow:' + glow + '"><div class="hart open"' + open + ' aria-label="See everyone\'s ratings for ' + esc(a.album) + '">' +
+    (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + img(a, 'cover') + '</div><div>' +
     '<div class="htop"><div><div class="eyebrow">This week\'s pick · ' + esc(fmtDate(a.date, true)) + '</div>' +
     '<h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div></div></div>' +
     (a.avg == null ? '' : veiled(a) ? '<div class="bigavg hid"><b>?</b><small>group avg shows after you rate</small></div>'
@@ -1341,7 +1341,7 @@ function albumCards(list) {
   list.forEach(function (a) {
     var soon = a.date && a.date > D.today;
     var now = !soon && a === cur;
-    h += '<div class="gcard ' + medalClass(a) + '" onclick="openAlbum(' + a.row + ')">' + inFormat(myFormat(), img(a, 'cover')) +
+    h += '<div class="gcard ' + medalClass(a) + '" onclick="openAlbum(' + a.row + ')">' + img(a, 'cover') +
       '<div class="info">' + (now ? '<div class="nowtag">This week</div>' : '') + '<div class="t1">' + esc(a.album) + '</div><div class="t2">' + artistLink(a) + '</div>' +
       '<div class="mt4 t2">' + (a.shared ? 'Shared by ' + esc(a.pickedBy) + ' · ' + (a.avg == null ? 'Not rated yet' : veiled(a) ? 'Rate to see' : '<b>' + fmt(a.avg) + '</b>') : soon ? 'Coming ' + esc(fmtDate(a.date)) + ' · ' + esc(a.pickedBy) : a.avg == null ? 'Not rated yet' : veiled(a) ? 'Rate it to see the score' : '<b>' + fmt(a.avg) + '</b>') + '</div></div></div>';
   });
@@ -2044,9 +2044,9 @@ function openSettings() {
 }
 
 /* ---------- album formats ----------
- * Each member picks how their albums show around the app: on vinyl (the record peeking out from
- * behind the cover), on CD (a jewel case and a disc) or on cassette (a tape with turning reels).
- * Saved to the account, so everyone sees your format on your profile, Top 4 and club picks. */
+ * Each member picks what slides out from behind the cover when they open an album: a vinyl record,
+ * a CD (with a jewel case on the cover) or a cassette (with turning reels). Saved to the account.
+ * Covers everywhere else stay plain; the settings cards show a small preview (inFormat). */
 var FORMATS = [['vinyl', 'Vinyl'], ['cd', 'CD'], ['cassette', 'Cassette']];
 var formatPending = '', formatMsg = '';
 function formatOf(m) {
@@ -2063,8 +2063,7 @@ function mediaBits(f) {
 function inFormat(f, art) {
   return '<span class="fbox fmt-' + f + '"><span class="fm">' + mediaBits(f) + '</span><span class="fart">' + art + '</span></span>';
 }
-/* Your own format: how albums look across the app for you (Home, Albums, album popups).
-   Profiles still show each member's own format. */
+/* Your own format: what slides out from behind the cover when you open an album. */
 function myFormat() { return rateState.member ? formatOf(rateState.member) : 'vinyl'; }
 /* The big cover in the album popup, in your format. */
 function discFor(a) {
@@ -2082,7 +2081,7 @@ function formatBox() {
     return '<button role="radio" aria-checked="' + (cur === o[0]) + '" class="' + (cur === o[0] ? 'on' : '') + '" onclick="setFormat(\'' + o[0] + '\')">' +
       inFormat(o[0], art) + '<b>' + o[1] + '</b></button>';
   }).join('') + '</div>';
-  return '<div id="formatBox">' + h + '<div class="mt8 t2">' + esc(formatMsg || 'How albums look for you on Home, Albums and every album you open. The club sees it on your profile and Top 4.') + '</div></div>';
+  return '<div id="formatBox">' + h + '<div class="mt8 t2">' + esc(formatMsg || 'What slides out from behind the cover when you open an album.') + '</div></div>';
 }
 function refreshFormatBox() { var el = document.getElementById('formatBox'); if (el) el.outerHTML = formatBox(); }
 /* Shows right away, then saves to the account. Goes back if the server says no. */
@@ -2162,20 +2161,20 @@ function favUrl(f) {
   return platformPref() === 'spotify' ? 'https://open.spotify.com/search/' + q + '/albums' : 'https://music.apple.com/us/search?term=' + q;
 }
 /* One poster in a Top 4 row. Club albums open their popup; anything else opens on the member's platform. */
-function favPoster(f, i, small, fmt) {
+function favPoster(f, i, small) {
   var art = f.cover ? '<img src="' + esc(small ? artAt(f.cover, THUMB_PX) : f.cover) + '" alt="" decoding="async">' : '<span class="fnone">' + esc(f.album.charAt(0)) + '</span>';
   var cap = small ? '' : '<span class="fcap"><b>' + esc(f.album) + '</b><span>' + esc(f.artist) + (f.year ? ' · ' + esc(f.year) : '') + '</span></span>';
   var club = small ? null : favClub(f);
   var title = esc(f.album + ' by ' + f.artist);
   if (small) return '<span class="fslot" title="' + title + '">' + art + '</span>';
-  if (club) return '<button class="fslot hasfmt" title="' + title + '" onclick="openAlbum(' + club.row + ')">' + inFormat(fmt, art + '<span class="fclub">Club pick</span>' + cap) + '</button>';
-  return '<a class="fslot hasfmt" href="' + esc(favUrl(f)) + '" target="_blank" rel="noopener" title="' + title + '">' + inFormat(fmt, art + cap) + '</a>';
+  if (club) return '<button class="fslot" title="' + title + '" onclick="openAlbum(' + club.row + ')">' + art + '<span class="fclub">Club pick</span>' + cap + '</button>';
+  return '<a class="fslot" href="' + esc(favUrl(f)) + '" target="_blank" rel="noopener" title="' + title + '">' + art + cap + '</a>';
 }
 /* The four slots. own: empty slots invite you to add; otherwise they stay blank. */
 function favRow(m, small) {
   var list = favsOf(m), own = m === rateState.member, h = '<div class="favs' + (small ? ' small' : '') + '">';
   for (var i = 0; i < FAV_MAX; i++) {
-    if (list[i]) h += favPoster(list[i], i, small, formatOf(m));
+    if (list[i]) h += favPoster(list[i], i, small);
     else if (own && !small) h += '<button class="fslot empty" onclick="openFavEdit()" aria-label="Add a favorite album"><span>+</span></button>';
     else h += '<span class="fslot empty"></span>';
   }
@@ -2216,7 +2215,7 @@ function openMember(m) {
   if (!picks.length) h += '<div class="muted">No picks yet.</div>';
   else h += '<div class="mpicks">' + picks.map(function (a) {
     var soon = a.date && a.date > D.today;
-    return '<button class="mpick" onclick="openAlbum(' + a.row + ')">' + inFormat(formatOf(m), img(a, 'cover')) +
+    return '<button class="mpick" onclick="openAlbum(' + a.row + ')">' + img(a, 'cover') +
       '<span class="t1">' + esc(a.album) + '</span><span class="t2">' + (soon ? 'Coming ' + esc(fmtDate(a.date)) : a.avg == null || veiled(a) ? esc(a.season) : fmt(a.avg) + ' avg') + '</span></button>';
   }).join('') + '</div>';
   h += memberMore(m);
