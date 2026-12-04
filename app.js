@@ -1889,7 +1889,7 @@ function openAlbum(row) {
   var medal = r && r <= 3 ? ' · ' + ['Gold', 'Silver', 'Bronze'][r - 1] : '';
   var hid = veiled(a);
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
-    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero">' + discFor(a) +
+    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero">' + artFor(a) +
     '<div class="mhead"><div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div><h2>' + albumLink(a) + '</h2><div class="by">by ' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div>' + (a.genre ? '<div class="gtag">' + esc(a.genre) + '</div>' : '') + '</div>' +
     '<div class="mbody"><div class="tiles"><div class="tile" style="background:' + color(a.pickedBy) + '"><b>' + (a.shared ? 'Shared by' : 'Picked by') + '</b><span class="who2">' + face(a.pickedBy, 'mini') + esc(a.pickedBy) + '</span></div>' +
     '<div class="tile"><b>Group avg</b><span>' + (a.avg == null ? 'Not rated yet' : hid ? 'Hidden until you rate' : cnt(a.avg) + ' <span class="stars">' + stars(a.avg) + '</span>') + '</span></div>' +
@@ -2025,9 +2025,7 @@ function openSettings() {
   var m = rateState.member;
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
     '<div class="shead"><span class="sicon">' + COG + '</span><div><h2>Settings</h2><div class="t2">' + (m ? 'Signed in as ' + esc(m) : 'Not signed in as a member') + '</div></div></div>';
-  if (m) {
-    h += '<div class="sgroup"><div class="ml0 section-title">Album format</div>' + formatBox() + '</div>';
-  }
+  // Album format (vinyl, CD, cassette) is resting while the album popup shows its art edge to edge: formatBox() brings it back.
   h += '<div class="sgroup"><div class="ml0 section-title">Motion</div>' + motionBox() + '</div>';
   h += '<div class="sgroup"><div class="ml0 section-title">Appearance</div>' + themeSeg() + '</div>';
   if (m) {
@@ -2071,6 +2069,12 @@ function discFor(a) {
   var f = myFormat(), mov = movTag(a);
   return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '</span></div>';
 }
+/* The album popup's art, like an Apple Music album page: the cover (or its motion clip) fills the top of
+ * the screen edge to edge and fades into the album's color, with the title, ratings and the rest below. */
+function artFor(a) {
+  var mov = movTag(a);
+  return '<div class="aart' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '<span class="ablur"></span><span class="afade"></span></div>';
+}
 /* Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). playMotion starts it. */
 function movTag(a) {
   return a && a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>' : '';
@@ -2094,7 +2098,7 @@ function playMotion(box, a) {
 /* The album popup's cover. The Home cover rests behind it while it's open. */
 function motionCover(a) {
   homeMotionPause(true);
-  playMotion(document.querySelector('#modal .cwrap'), a);
+  playMotion(document.querySelector('#modal .aart, #modal .cwrap'), a);
 }
 /* This week's cover on Home. */
 function homeMotion() {
@@ -2162,7 +2166,7 @@ function motionBox() {
   var all = motionOn(), cov = all && coversMoving(), sys = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   return '<div id="motionBox"><div class="pushlist">' +
     '<button class="pushrow" role="switch" aria-checked="' + cov + '"' + (all ? '' : ' aria-disabled="true"') + ' onclick="toggleCovers()"><span><b>Moving covers</b><small>' +
-      (all ? 'Records spin, CDs catch the light, tape reels turn, the big cover drifts and tilts, and albums with Apple Music motion art play it' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
+      (all ? 'The big cover at the top of an album drifts slowly, and albums with Apple Music motion art play it' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
     '<button class="pushrow" role="switch" aria-checked="' + all + '" onclick="toggleMotion()"><span><b>Animations</b><small>Slides, fades, confetti and everything else that moves</small></span><i class="tgl' + (all ? ' on' : '') + '"></i></button>' +
     '</div>' + (sys && all ? '<div class="mt8 t2">Reduce Motion is on in your phone\'s settings, so the app is keeping still anyway.</div>' : '') + '</div>';
 }
@@ -2395,6 +2399,7 @@ function openScrim(isAlbum) {
   clearTimeout(closeTimer);
   s.classList.remove('closing');
   m.classList.toggle('album', !!isAlbum);
+  s.classList.toggle('albumview', !!isAlbum); // album popups fill the screen, art first
   if (!isAlbum) m.classList.remove('glowing');
   s.classList.add('on');
   s.scrollTop = 0;
