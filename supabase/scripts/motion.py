@@ -39,7 +39,8 @@ BUCKET = "motion"
 SIZE = 960            # pixels across; the popup cover is at most ~380 points wide, so this is sharp at 2.5x
 RECHECK_DAYS = 7      # labels add motion art after release, so "none" is asked again weekly
 MAX_PER_RUN = 40
-MAX_TALL_ZOOM = 1.1   # Apple's tall cut is used only when it shows the art at the same size as the square one
+MAX_TALL_ZOOM = 1.03  # Apple's tall cut is used only when it shows the art at the same size as the square one
+TALL_H = SIZE * 4 // 3  # every tall clip ends up SIZE x TALL_H (3:4) with the art on its bottom edge
 
 
 class Apple:
@@ -146,10 +147,11 @@ def first_frame(path, width=160):
     return np.frombuffer(out, dtype=np.uint8).reshape(-1, width).astype(np.float32)
 
 
-def tall_zoom(square_mp4, tall_mp4):
-    """How much bigger the art is in Apple's tall cut than in the square one: (zoom, match score 0..1).
-    About 1.0 = the tall cut shows the square art at the same size with more above or below it (it looks like the
-    cover, just taller). 1.33 or more = Apple cut the tall one out of the middle of the art, so the art looks zoomed in."""
+def tall_place(square_mp4, tall_mp4):
+    """Where the square art sits in Apple's tall cut: (zoom, top, bottom, match 0..1). zoom: how much bigger the art is
+    than in the square clip (about 1.0 = same size; 1.33 or more = Apple cut the tall one out of the middle of the art,
+    so it looks zoomed in). top/bottom: the art's top and bottom edges as fractions of the tall frame's height (bottom
+    1.0 = the art sits on the bottom edge, like our own tall clip). Coarse search, then a fine one around the best."""
     import numpy as np
     from PIL import Image
     sq, tl = first_frame(square_mp4), first_frame(tall_mp4)
@@ -160,45 +162,93 @@ def tall_zoom(square_mp4, tall_mp4):
         d = np.sqrt((a * a).sum() * (b * b).sum())
         return float((a * b).sum() / d) if d else 0.0
 
-    best = (0.0, 1.0)
-    for z in np.arange(1.0, 1.81, 0.05):
-        n = int(round(W * z))
-        big = np.asarray(Image.fromarray(sq).resize((n, n), Image.BILINEAR), dtype=np.float32)
-        for x in range(0, n - W + 1, 2):
-            col = big[:, x:x + W]
-            if n <= H:      # the square art fits inside the tall frame: slide it up and down
-                for y in range(0, H - n + 1, 2):
-                    best = max(best, (ncc(col, tl[y:y + n]), float(z)))
-            else:           # the tall frame is a window into the (zoomed) art
-                for y in range(0, n - H + 1, 2):
-                    best = max(best, (ncc(col[y:y + H], tl), float(z)))
-    return round(best[1], 2), round(best[0], 2)
+    def search(zooms, xs=None, ys=None, step=2):
+        best = (0.0, 1.0, 0, 0)
+        for z in zooms:
+            n = int(round(W * z))
+            big = np.asarray(Image.fromarray(sq).resize((n, n), Image.BILINEAR), dtype=np.float32)
+            for x in (xs or range(0, n - W + 1, step)):
+                if not 0 <= x <= n - W:
+                    continue
+                col = big[:, x:x + W]
+                if n <= H:      # the square art fits inside the tall frame: slide it up and down
+                    for y in (ys or range(0, H - n + 1, step)):
+                        if 0 <= y <= H - n:
+                            best = max(best, (ncc(col, tl[y:y + n]), float(z), x, y))
+                else:           # the tall frame is a window into the (zoomed) art: its top is above the frame
+                    for y in (ys or range(H - n, 1, step)):
+                        if H - n <= y <= 0:
+                            best = max(best, (ncc(col[-y:-y + H], tl), float(z), x, y))
+        return best
+
+    m, z, x, y = search(np.arange(1.0, 1.81, 0.05))
+    m, z, x, y = search([round(z + d, 2) for d in np.arange(-0.04, 0.041, 0.01) if z + d >= 1.0],
+                        list(range(x - 3, x + 4)), list(range(y - 3, y + 4)), 1)
+    n = W * z
+    return round(z, 2), round(y / H, 3), round((y + n) / H, 3), round(m, 2)
+
+
+def tall_zoom(square_mp4, tall_mp4):
+    """(zoom, match): see tall_place."""
+    z, _, _, m = tall_place(square_mp4, tall_mp4)
+    return z, m
 
 
 def tall_ok(square_mp4, tall_mp4):
-    """(use it?, reason). Some tall cuts are just the middle of the art blown up (Spooky: 1.8x), which looks zoomed in;
-    those albums keep the square clip so every album's art shows at the same size."""
-    z, m = tall_zoom(square_mp4, tall_mp4)
+    """(use it?, reason, where the art ends). Some tall cuts are just the middle of the art blown up (Spooky: 1.8x),
+    which looks zoomed in; those albums get our own tall clip so every album's art shows at the same size."""
+    z, top, bottom, m = tall_place(square_mp4, tall_mp4)
     if m < 0.5:
-        return False, f"doesn't match the square clip (match {m})"
+        return False, f"doesn't match the square clip (match {m})", None
     if z > MAX_TALL_ZOOM:
-        return False, f"zooms in {z}x"
-    return True, f"same size as the square clip (zoom {z}, match {m})"
+        return False, f"zooms in {z}x", None
+    return True, f"same size as the square clip (zoom {z}, art {top:.0%} to {bottom:.0%} of the height, match {m})", bottom
 
 
-def tall_filter(w=SIZE):
-    """ffmpeg filter that turns square art (a cover, or every frame of a clip) into w x 4w/3: the art at the bottom at
-    its usual size, and a solid band above it in the color of the art's top edge (its average). No blur: the art's top
-    6% fades into that color, the way the bottom of the popup art fades into the page. Plain tops carry on with no line
-    at all; busy ones sit under a clean band of their own color. (Dec 4: a blurred continuation of the top edge was
-    tried first and looked smeared on busy covers.)"""
-    b, f, h = w // 3, int(w * 0.06), w + w // 3
+def band_filter(art_h, w=SIZE):
+    """ffmpeg filter for a w wide picture art_h tall: put it at the bottom of a w x TALL_H frame, with a solid band
+    above it in the color of its top edge (its average). No blur: the picture's top 6% fades into that color, the way
+    the bottom of the popup art fades into the page. Plain tops carry on with no line at all; busy ones sit under a
+    clean band of their own color. (Dec 4: a blurred continuation of the top edge was tried first and looked smeared.)"""
+    h = TALL_H
+    b, f = h - art_h, int(w * 0.06)
+    if b <= 0:
+        return f"crop={w}:{h}:0:{art_h - h},format=yuv420p,setsar=1"
     k = f"255*clip(({b + f}-Y)/{f}\\,0\\,1)"
-    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=2[art][s];"
-            f"[s]crop={w}:{w // 30}:0:0,scale=1:1:flags=area,scale={w}:{h},format=gbrp,split=3[c1][c2][k];"
+    return (f"format=gbrp,split=2[art][s];"
+            f"[s]crop={w}:{max(2, w // 30)}:0:0,scale=1:1:flags=area,scale={w}:{h},format=gbrp,split=3[c1][c2][k];"
             f"[c1]crop={w}:{b}:0:0[band];[band][art]vstack[base];"
             f"[k]geq=r='{k}':g='{k}':b='{k}'[m];"
             f"[base][c2][m]maskedmerge,format=yuv420p,setsar=1")
+
+
+def tall_filter(w=SIZE):
+    """ffmpeg filter that turns square art (a cover, or every frame of a clip) into w x TALL_H: the art at the bottom
+    at its usual size, a band of its top edge color above it (band_filter)."""
+    return f"scale={w}:{w}:flags=lanczos,setsar=1," + band_filter(w, w)
+
+
+def fit_filter(bottom, src_h, w=SIZE):
+    """ffmpeg filter that lines Apple's tall cut up with our own tall clips: everything below the art is cut off (some
+    cuts put the art higher, with more picture under it), so the art sits on the bottom edge, and the frame is made
+    exactly w x TALL_H, Apple's picture above the art kept and topped up with a band if it's short.
+    bottom: where the art ends, as a fraction of the cut's height (tall_place); src_h: the encoded cut's height."""
+    art_h = min(src_h, int(round(bottom * src_h / 2)) * 2)
+    return f"scale={w}:{src_h}:flags=lanczos,setsar=1,crop={w}:{art_h}:0:0," + band_filter(art_h, w)
+
+
+def height(mp4):
+    return int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height",
+                               "-of", "csv=p=0", mp4], check=True, capture_output=True, text=True).stdout.strip())
+
+
+def fit_clip(tall_mp4, bottom, out):
+    """Apple's tall cut, lined up like our own tall clips (fit_filter), encoded like the others."""
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", tall_mp4, "-an", "-filter_complex", "[0:v]" + fit_filter(bottom, height(tall_mp4)),
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "1800k", "-bufsize", "3600k",
+           "-profile:v", "high", "-movflags", "+faststart", out]
+    subprocess.run(cmd, check=True, timeout=900)
+    return os.path.getsize(out)
 
 
 def big_cover(url):
@@ -288,6 +338,13 @@ class Storage:
 
 
 def test(url):
+    if url.startswith("search:"):   # "search:Album Artist": the album Apple's search finds first
+        r = requests.get("https://itunes.apple.com/search", timeout=30,
+                         params={"term": url[7:], "entity": "album", "limit": 1}).json()["results"]
+        if not r:
+            sys.exit(f"{url}: not found")
+        url = r[0]["collectionViewUrl"]
+        print(f"{r[0]['collectionName']} by {r[0]['artistName']}: {url}")
     m = re.search(r"music\.apple\.com/(\w\w)/album/(?:[^/?#]+/)?(\d+)", url)
     if not m:
         sys.exit("Not an Apple Music album link")
@@ -313,8 +370,11 @@ def test(url):
                              capture_output=True, text=True).stdout)
     ok = False
     if len(paths) == 2:
-        ok, why = tall_ok(*paths.values())
+        ok, why, bottom = tall_ok(*paths.values())
         print("tall cut", "used:" if ok else "not used:", why)
+        if ok:
+            out = os.path.join(tempfile.gettempdir(), f"motion-test-{slug}-fit.mp4")
+            print(f"Saved the lined up tall clip {out}: {fit_clip(list(paths.values())[1], bottom, out) / 1e6:.1f} MB")
     if not ok:
         out = os.path.join(tempfile.gettempdir(), f"motion-test-{slug}-ours.mp4")
         print(f"Saved our tall clip {out}: {tall_clip(list(paths.values())[0], out) / 1e6:.1f} MB")
@@ -370,9 +430,11 @@ def run(all_again):
                         if tall:
                             sq_out, out = os.path.join(d, "clip.mp4"), os.path.join(d, "tall.mp4")
                             size = encode(best_variant(tall), out)
-                            ok, why = tall_ok(sq_out, out)
-                            if ok:
-                                motion_tall = store.put_clip(f"{row['id']}-{aid}-tall.mp4", out)
+                            ok, why, bottom = tall_ok(sq_out, out)
+                            if ok:   # lined up like our own (a new name, so phones don't keep the old one cached)
+                                fit = os.path.join(d, "fit.mp4")
+                                size = fit_clip(out, bottom, fit)
+                                motion_tall = store.put_clip(f"{row['id']}-{aid}-fit.mp4", fit)
                                 print(f"   saved tall {size / 1e6:.1f} MB ({why})")
                             else:
                                 print(f"   tall cut not used: {why}")

@@ -40,15 +40,18 @@ jobs:
           pip install -q requests m3u8 numpy pillow
       - name: Test download (albums with motion art)
         run: |
-          python supabase/scripts/motion.py --test https://music.apple.com/us/album/planet-her-deluxe/1574004234 \
-            https://music.apple.com/us/album/spooky/311187779 https://music.apple.com/us/album/the-mollusk/300959969
+          python supabase/scripts/motion.py --test https://music.apple.com/us/album/spooky/311187779 \
+            https://music.apple.com/us/album/the-mollusk/300959969 "search:Midnight Marauders A Tribe Called Quest" \
+            "search:Moon Safari Air" "search:Odelay Beck"
       - name: Preview sheet in the log (base64 JPEG between the markers)
         run: |
-          for f in /tmp/motion-test-*-ours.mp4; do ffmpeg -loglevel error -y -ss 2 -i "$f" -frames:v 1 "${f%.mp4}-frame.jpg"; done
+          # Apple's tall cut as it comes, then lined up (-fit) or our own (-ours): the art should sit on the bottom edge
+          for f in /tmp/motion-test-*-tall.mp4 /tmp/motion-test-*-fit.mp4 /tmp/motion-test-*-ours.mp4; do
+            [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -frames:v 1 -vf scale=240:320,setsar=1 "${f%.mp4}-frame.jpg"; done
           python - <<'PY'
           import base64, glob, io
           from PIL import Image
-          fs = sorted(glob.glob("/tmp/motion-test-*-ours-frame.jpg"))
+          fs = sorted(glob.glob("/tmp/motion-test-*-frame.jpg"))
           cols, w, h = 6, 240, 320
           rows = (len(fs) + cols - 1) // cols
           sheet = Image.new("RGB", (cols * (w + 6), rows * (h + 6)), "white")
