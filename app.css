@@ -1246,8 +1246,11 @@
   .aart { position: relative; display: block; margin: 0 calc(var(--gut) * -1); aspect-ratio: 1; overflow: hidden; background: var(--abg); isolation: isolate; }
   .aart.tall { aspect-ratio: 3 / 4; }
   .aart .cover { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 0; box-shadow: none; margin: 0; max-width: none; }
-  /* until the tall clip plays, the still cover sits where the clip shows it: same size, at the bottom, never cropped */
+  /* until the tall clip plays, the still cover sits where the clip shows it: same size, at the bottom, never cropped;
+     the poster (the clip's first frame) fills the box like the clip, and the clip takes over almost at once */
   .aart.tall .cover { object-fit: contain; object-position: center bottom; }
+  .aart.tall .cover.poster { object-fit: cover; }
+  .aart .cover.poster ~ .mov { transition-duration: .2s; }
   .aart .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; background: transparent; transition: opacity .7s ease; }
   .aart.moving .mov { opacity: 1; }
   /* not live: Apple's still album page, the cover centered below the buttons with rounded corners and a soft shadow,
@@ -1257,6 +1260,18 @@
   .aart.inset .cover { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: rgba(0,0,0,.12);
     box-shadow: 0 12px 34px rgba(0,0,0,.30), 0 2px 8px rgba(0,0,0,.18), 0 0 0 .5px rgba(255,255,255,.10); }
   .scrim.albumview .aart.inset + .mhead { margin-top: 24px; }
+  /* the same glow as this week's cover on Home: a blurred, saturated copy of the art behind it and a halo in its color */
+  .aart.inset .icov { position: relative; display: block; z-index: 0; }
+  .aart.inset .icov .cover { position: relative; }
+  .aart.inset .amb { position: absolute; inset: 2%; width: 96%; height: 96%; object-fit: cover; border-radius: 50%; z-index: -1;
+    filter: blur(26px) saturate(1.5); opacity: .45; pointer-events: none; transform: translateZ(0); }
+  .aart.inset .icov::before { content: ''; position: absolute; inset: -8%; border-radius: 50%; z-index: -2; pointer-events: none;
+    background: radial-gradient(closest-side, rgb(var(--glow) / .35), rgb(var(--glow) / 0)); transition: background .8s ease; }
+  html[data-theme="dark"] .aart.inset .amb { opacity: .55; }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not(.stillcovers) .aart.inset .amb { animation: ambBreathe 9s ease-in-out infinite; }
+    html:not(.stillcovers) .aart.inset .icov::before { animation: ambBreathe 9s ease-in-out -4.5s infinite; }
+  }
   html.stillcovers .aart .mov { display: none; }
   /* only the bottom melts into the page, gently, like Apple's */
   .aart .afade { position: absolute; left: 0; right: 0; bottom: -1px; height: 34%; z-index: 3; pointer-events: none;
