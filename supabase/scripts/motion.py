@@ -16,6 +16,9 @@ Our own tall clip: albums with a square clip but no usable tall cut get a tall (
 (tall_filter), so every live album fills the top of the popup the same way. Still covers aren't made tall: the app
 shows them like Apple's still album page (centered, rounded).
 
+Every clip also gets a poster: its first frame as a JPEG next to it (same name, .jpg). The app shows the poster the
+moment the album opens and the clip starts on top of the same frame, so the art never jumps from still to moving.
+
 Needs DB_URL, SUPABASE_URL and SUPABASE_KEY (service key) except with --test. Needs ffmpeg.
 """
 import argparse
@@ -122,11 +125,17 @@ def best_variant(master_url):
 def encode(variant_url, out):
     """Download the clip and make a small, silent, web friendly loop (Fetcher copies the stream as is)."""
     cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", variant_url, "-an",
-           "-vf", f"scale='min({SIZE},iw)':-2:flags=lanczos,format=yuv420p",
+           "-vf", f"scale='min({SIZE},iw)':-2:flags=lanczos,format=yuv420p,setsar=1",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "1800k", "-bufsize", "3600k",
            "-profile:v", "high", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, timeout=600)
     return os.path.getsize(out)
+
+
+def poster(mp4, out):
+    """The clip's first frame as a JPEG, shown until the clip is playing (same picture, so no jump)."""
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", mp4, "-frames:v", "1", "-q:v", "3", out], check=True, timeout=120)
+    return out
 
 
 def first_frame(path, width=160):
@@ -189,7 +198,7 @@ def tall_filter(w=SIZE):
             f"[s]crop={w}:{w // 30}:0:0,scale=1:1:flags=area,scale={w}:{h},format=gbrp,split=3[c1][c2][k];"
             f"[c1]crop={w}:{b}:0:0[band];[band][art]vstack[base];"
             f"[k]geq=r='{k}':g='{k}':b='{k}'[m];"
-            f"[base][c2][m]maskedmerge,format=yuv420p")
+            f"[base][c2][m]maskedmerge,format=yuv420p,setsar=1")
 
 
 def big_cover(url):
@@ -249,21 +258,30 @@ def find_clip(apple, row):
 
 
 class Storage:
-    def __init__(self, base, key, bucket=BUCKET, mime="video/mp4"):
+    MIMES = ["video/mp4", "image/jpeg"]
+
+    def __init__(self, base, key, bucket=BUCKET):
         self.base = base.rstrip("/") + "/storage/v1"
-        self.bucket, self.mime = bucket, mime
+        self.bucket = bucket
         self.h = {"apikey": key}
         if key.startswith("ey"):            # the older JWT service key also goes in Authorization
             self.h["authorization"] = "Bearer " + key
-        r = requests.post(self.base + "/bucket", headers=self.h, timeout=30, json={
-            "id": bucket, "name": bucket, "public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": [mime]})
-        if r.status_code not in (200, 201) and "exist" not in r.text.lower():
+        spec = {"id": bucket, "name": bucket, "public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": self.MIMES}
+        r = requests.post(self.base + "/bucket", headers=self.h, timeout=30, json=spec)
+        if r.status_code not in (200, 201) and "exist" in r.text.lower():   # made before posters: allow JPEGs too
+            r = requests.put(f"{self.base}/bucket/{bucket}", headers=self.h, timeout=30, json=spec)
+        if r.status_code not in (200, 201):
             raise RuntimeError(f"Couldn't make the {bucket} bucket: {r.status_code} {r.text[:200]}")
+
+    def put_clip(self, name, path):
+        """The clip and its poster (same name, .jpg). Returns the clip's address."""
+        self.put(name[:-4] + ".jpg", poster(path, path[:-4] + "-poster.jpg"))
+        return self.put(name, path)
 
     def put(self, name, path):
         with open(path, "rb") as f:
             r = requests.post(f"{self.base}/object/{self.bucket}/{name}", data=f, timeout=120, headers={
-                **self.h, "content-type": self.mime, "x-upsert": "true", "cache-control": "max-age=31536000"})
+                **self.h, "content-type": "image/jpeg" if name.endswith(".jpg") else "video/mp4", "x-upsert": "true", "cache-control": "max-age=31536000"})
         if r.status_code not in (200, 201):
             raise RuntimeError(f"Upload failed: {r.status_code} {r.text[:200]}")
         return f"{self.base}/object/public/{self.bucket}/{name}"
@@ -347,14 +365,14 @@ def run(all_again):
                     with tempfile.TemporaryDirectory() as d:
                         out = os.path.join(d, "clip.mp4")
                         size = encode(best_variant(clip), out)
-                        motion = store.put(f"{row['id']}-{aid}.mp4", out)
+                        motion = store.put_clip(f"{row['id']}-{aid}.mp4", out)
                         print(f"   saved {size / 1e6:.1f} MB")
                         if tall:
                             sq_out, out = os.path.join(d, "clip.mp4"), os.path.join(d, "tall.mp4")
                             size = encode(best_variant(tall), out)
                             ok, why = tall_ok(sq_out, out)
                             if ok:
-                                motion_tall = store.put(f"{row['id']}-{aid}-tall.mp4", out)
+                                motion_tall = store.put_clip(f"{row['id']}-{aid}-tall.mp4", out)
                                 print(f"   saved tall {size / 1e6:.1f} MB ({why})")
                             else:
                                 print(f"   tall cut not used: {why}")
@@ -363,7 +381,7 @@ def run(all_again):
                         if not motion_tall:   # our own tall version of the square clip
                             out = os.path.join(d, "ours.mp4")
                             size = tall_clip(os.path.join(d, "clip.mp4"), out)
-                            motion_tall = store.put(f"{row['id']}-{aid}-ours.mp4", out)
+                            motion_tall = store.put_clip(f"{row['id']}-{aid}-ours.mp4", out)
                             print(f"   saved our tall clip {size / 1e6:.1f} MB")
                     found += 1
                 else:

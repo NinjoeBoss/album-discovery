@@ -2076,17 +2076,41 @@ function discFor(a) {
  * own tall version of the square clip. Albums that aren't live (or when the clip can't play): Apple's still album page,
  * the cover centered with rounded corners and a soft shadow on the album's color, title below. */
 function artFor(a) {
-  if (!a.motion || !a.cover || stillArt()) return '<div class="aart inset">' + img(a, 'cover') + '</div>';
-  return '<div class="aart hasmov' + (a.motionTall ? ' tall' : '') + '">' + img(a, 'cover') + movTag(a, a.motionTall) + '<span class="afade"></span></div>';
+  if (!a.motion || !a.cover || stillArt()) {
+    return '<div class="aart inset"><span class="icov">' + (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + img(a, 'cover') + '</span></div>';
+  }
+  /* The clip's first frame shows right away (the poster, cached by warmPosters), and the clip starts over the same
+     frame, so the art doesn't jump from the still cover to the moving one. */
+  return '<div class="aart hasmov' + (a.motionTall ? ' tall' : '') + '"><img class="cover poster" src="' + esc(posterOf(a.motionTall || a.motion)) +
+    '" data-cover="' + esc(a.cover) + '" alt="" onerror="posterFail(this)">' + movTag(a, a.motionTall) + '<span class="afade"></span></div>';
+}
+/* A clip's poster: its first frame, saved next to it by the Motion covers workflow. */
+function posterOf(url) { return String(url || '').replace(/\.mp4(\?.*)?$/, '.jpg'); }
+/* No poster yet (clip saved before posters existed): the still cover, sitting where the art will be. */
+function posterFail(el) { el.onerror = null; el.classList.remove('poster'); el.src = el.getAttribute('data-cover'); }
+/* Load every live album's poster in the background once, so any album opens with its art already there. */
+var postersWarm = false;
+function warmPosters() {
+  if (postersWarm || stillArt() || !D || !D.albums) return;
+  postersWarm = true;
+  var go = function () {
+    D.albums.forEach(function (a) { if (a.motion && a.cover) { var i = new Image(); i.decoding = 'async'; i.src = posterOf(a.motionTall || a.motion); } });
+  };
+  if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1200);
 }
 /* Clips won't play: Moving covers off, Reduce Motion, Low Data Mode. */
 function stillArt() {
   return calm() || document.documentElement.classList.contains('stillcovers') || !!(navigator.connection && navigator.connection.saveData);
 }
-/* A clip stopped: the popup art goes back to the still album page look. */
+/* A clip stopped. In the popup, its poster stays if it loaded (the live art, just still, so nothing jumps);
+   otherwise the art goes back to the still album page look. */
 function unlive(box) {
-  box.classList.remove('hasmov', 'moving', 'tall');
-  if (box.classList.contains('aart')) box.classList.add('inset');
+  box.classList.remove('hasmov', 'moving');
+  var p = box.querySelector('.cover.poster');
+  if (!box.classList.contains('aart') || !(p && p.complete && p.naturalWidth)) {
+    box.classList.remove('tall');
+    if (box.classList.contains('aart')) box.classList.add('inset');
+  }
 }
 /* Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). playMotion starts it. */
 function movTag(a, src) {
@@ -3501,7 +3525,7 @@ function show(v, quiet) { // quiet: a swipe already slid the page in, so skip th
   chatMode(v === 'chat');
   moveInk();
   syncBack();
-  if (v === 'home') { heroGlow(); homeMotion(); }
+  if (v === 'home') { heroGlow(); homeMotion(); warmPosters(); }
   if (entering) {
     window.scrollTo(0, 0);
     repaintHeader();
