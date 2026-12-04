@@ -1246,6 +1246,8 @@
   .aart { position: relative; display: block; margin: 0 calc(var(--gut) * -1); aspect-ratio: 1; overflow: hidden; background: var(--abg); isolation: isolate; }
   .aart.tall { aspect-ratio: 3 / 4; }
   .aart .cover { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 0; box-shadow: none; margin: 0; max-width: none; }
+  /* until the tall clip plays, the still cover sits where the clip shows it: same size, at the bottom, never cropped */
+  .aart.tall .cover { object-fit: contain; object-position: center bottom; }
   .aart .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; background: transparent; transition: opacity .7s ease; }
   .aart.moving .mov { opacity: 1; }
   html.stillcovers .aart .mov { display: none; }
@@ -1276,10 +1278,7 @@
     .scrim.albumview .modal { --gut: 18px; min-height: 0; border-radius: var(--r-lg); margin-bottom: 30px; overflow: clip; }
     .scrim.albumview .close, .scrim.albumview .pback { top: 12px; }
   }
-  @media (prefers-reduced-motion: no-preference) {
-    html:not(.stillcovers) .aart .cover { animation: kenburns 14s ease-in-out .6s infinite alternate; }
-    html:not(.stillcovers) .aart.hasmov .cover { animation: none; }
-  }
+  /* no slow zoom on the big cover: every album's art shows at the same size */
 
   /* Settings > Motion > Animations off: the whole app keeps still, like the phone's Reduce Motion */
   html.nomotion *, html.nomotion *::before, html.nomotion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

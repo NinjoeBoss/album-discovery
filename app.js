@@ -2171,7 +2171,7 @@ function motionBox() {
   var all = motionOn(), cov = all && coversMoving(), sys = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   return '<div id="motionBox"><div class="pushlist">' +
     '<button class="pushrow" role="switch" aria-checked="' + cov + '"' + (all ? '' : ' aria-disabled="true"') + ' onclick="toggleCovers()"><span><b>Moving covers</b><small>' +
-      (all ? 'The big cover at the top of an album drifts slowly, and albums with Apple Music motion art play it' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
+      (all ? 'Albums with Apple Music motion art play it at the top of the album' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
     '<button class="pushrow" role="switch" aria-checked="' + all + '" onclick="toggleMotion()"><span><b>Animations</b><small>Slides, fades, confetti and everything else that moves</small></span><i class="tgl' + (all ? ' on' : '') + '"></i></button>' +
     '</div>' + (sys && all ? '<div class="mt8 t2">Reduce Motion is on in your phone\'s settings, so the app is keeping still anyway.</div>' : '') + '</div>';
 }

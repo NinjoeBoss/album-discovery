@@ -37,9 +37,11 @@ jobs:
       - name: Install ffmpeg and Python packages
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          pip install -q requests m3u8
-      - name: Test download (Planet Her, which has motion art)
-        run: python supabase/scripts/motion.py --test https://music.apple.com/us/album/planet-her-deluxe/1574004234
+          pip install -q requests m3u8 numpy pillow
+      - name: Test download (albums with motion art)
+        run: |
+          python supabase/scripts/motion.py --test https://music.apple.com/us/album/planet-her-deluxe/1574004234 \
+            https://music.apple.com/us/album/spooky/311187779 https://music.apple.com/us/album/the-mollusk/300959969
       - uses: actions/upload-artifact@v4
         with:
           name: motion-test
@@ -58,7 +60,7 @@ jobs:
       - name: Install ffmpeg and Python packages
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          pip install -q requests m3u8 'psycopg[binary]'
+          pip install -q requests m3u8 numpy pillow 'psycopg[binary]'
       - name: Connection details
         run: |
           set -euo pipefail
