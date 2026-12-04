@@ -13,7 +13,9 @@ Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be rea
   python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
 
 Our own tall clip: albums with a square clip but no usable tall cut get a tall (3:4) version made from the square one
-(tall_filter), so every live album fills the top of the popup the same way. Still covers aren't made tall: the app
+(tall_filter), so every live album fills the top of the popup the same way. Apple's usable tall cuts are lined up the
+same way (fit_clip). The art sits on the bottom edge unless what catches the eye sits low in it (art_lift: saliency,
+plus where Apple's own zoomed tall cut focuses): then it's lifted just enough to clear the popup's title (Folklore). Still covers aren't made tall: the app
 shows them like Apple's still album page (centered, rounded).
 
 Every clip also gets a poster: its first frame as a JPEG next to it (same name, .jpg). The app shows the poster the
