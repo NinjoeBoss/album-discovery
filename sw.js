@@ -1,7 +1,7 @@
 /* Club Music service worker: makes the app open fast and work offline.
  * Bump VERSION whenever index.html, app.css or app.js changes so phones pick up the new copy,
  * and use the same value in index.html's app.css?v= and app.js?v= links (a test checks they match). */
-var VERSION = 'ad-v131';
+var VERSION = 'ad-v132';
 var SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -22,8 +22,9 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return; // sheet requests are POSTs: always live
   var url = new URL(req.url);
 
-  // Album art from Apple: keep a copy so covers show instantly and offline.
-  if (/mzstatic\.com$/.test(url.hostname)) {
+  // Album art from Apple, and our own tall covers (each file name is new when the cover changes):
+  // keep a copy so covers show instantly and offline.
+  if (/mzstatic\.com$/.test(url.hostname) || /\/storage\/v1\/object\/public\/tall\//.test(url.pathname)) {
     e.respondWith(caches.open('ad-art').then(function (c) {
       return c.match(req).then(function (hit) {
         return hit || fetch(req).then(function (res) { c.put(req, res.clone()); return res; });

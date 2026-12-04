@@ -10,6 +10,12 @@ Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be rea
   python motion.py                 albums not checked yet, plus "Apple has none" older than a week
   python motion.py --all           every album again
   python motion.py --test URL      one Apple Music album link: download and encode only, no database
+  python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
+
+Our own tall art: every album gets a tall (3:4) version of its cover, so the album popup looks the same for every album,
+not only the ones Apple made a tall motion cut for. The cover sits at the bottom at its normal size and the space above
+it continues the cover's top edge, soft and out of focus (tall_filter). Albums with a square clip but no usable tall cut
+get the same treatment frame by frame, so the band above moves with the clip.
 
 Needs DB_URL, SUPABASE_URL and SUPABASE_KEY (service key) except with --test. Needs ffmpeg.
 """
@@ -32,6 +38,8 @@ SIZE = 960            # pixels across; the popup cover is at most ~380 points wi
 RECHECK_DAYS = 7      # labels add motion art after release, so "none" is asked again weekly
 MAX_PER_RUN = 40
 MAX_TALL_ZOOM = 1.1   # Apple's tall cut is used only when it shows the art at the same size as the square one
+STILLS = "tall"       # bucket for our own tall stills
+MAX_STILLS_PER_RUN = 200
 
 
 class Apple:
@@ -172,6 +180,53 @@ def tall_ok(square_mp4, tall_mp4):
     return True, f"same size as the square clip (zoom {z}, match {m})"
 
 
+def tall_filter(w=SIZE):
+    """ffmpeg filter that turns square art (a cover or every frame of a clip) into w x 4w/3: the art at the bottom at its
+    usual size, and above it a band that carries on the art's top edge. The band is the top few rows of the art,
+    smoothed sideways and stretched up: right at the seam it's nearly sharp so the edge just keeps going, and it
+    softens further up (a mask mixes a lightly and a heavily blurred version). Flat or plain tops (most covers)
+    continue seamlessly; busy ones become a soft wash of their colors. A touch of grain so it doesn't look plastic."""
+    b = w // 3
+    k = "255*pow(1-Y/H\\,0.3)"
+    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=2[art][s];"
+            f"[s]crop={w}:{w // 30}:0:0,split=2[s1][s2];"
+            f"[s1]gblur=sigma={w / 320:.2f}:sigmaV=0.01,scale={w}:{b}:flags=bilinear,gblur=sigma=1.5[near];"
+            f"[s2]gblur=sigma={w / 40:.2f}:sigmaV=0.01,scale={w}:{b}:flags=bilinear,split=2[far][k];"
+            f"[k]geq=r='{k}':g='{k}':b='{k}'[m];"
+            f"[near][far][m]maskedmerge,noise=alls=3[band];[band][art]vstack,format=yuv420p")
+
+
+def big_cover(url):
+    """Apple covers come at 600px; ask for 1200 so the 960px tall version is sharp."""
+    if re.search(r"mzstatic\.com/", url or ""):
+        return re.sub(r"/\d+x\d+([a-z-]*)\.(jpg|jpeg|png|webp)$", r"/1200x1200\1.\2", url, flags=re.I)
+    return url
+
+
+def tall_still(src, out):
+    """Our tall version of a cover (a local file or an address) as a JPEG."""
+    if re.match(r"https?://", src):
+        r = requests.get(big_cover(src), timeout=30, headers={"user-agent": UA})
+        if r.status_code != 200 and big_cover(src) != src:
+            r = requests.get(src, timeout=30, headers={"user-agent": UA})
+        r.raise_for_status()
+        src = out + ".src"
+        with open(src, "wb") as f:
+            f.write(r.content)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-filter_complex", "[0:v]" + tall_filter(),
+                    "-frames:v", "1", "-q:v", "3", out], check=True, timeout=120)
+    return os.path.getsize(out)
+
+
+def tall_clip(square_mp4, out):
+    """Our tall version of a square clip: tall_filter on every frame, encoded like the others."""
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", square_mp4, "-an", "-filter_complex", "[0:v]" + tall_filter(),
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "1800k", "-bufsize", "3600k",
+           "-profile:v", "high", "-movflags", "+faststart", out]
+    subprocess.run(cmd, check=True, timeout=900)
+    return os.path.getsize(out)
+
+
 def ids_for(row):
     """(country, album id) pairs to try: the exact edition tapped when adding, then the saved Apple link."""
     out, country = [], "us"
@@ -198,23 +253,24 @@ def find_clip(apple, row):
 
 
 class Storage:
-    def __init__(self, base, key):
+    def __init__(self, base, key, bucket=BUCKET, mime="video/mp4"):
         self.base = base.rstrip("/") + "/storage/v1"
+        self.bucket, self.mime = bucket, mime
         self.h = {"apikey": key}
         if key.startswith("ey"):            # the older JWT service key also goes in Authorization
             self.h["authorization"] = "Bearer " + key
         r = requests.post(self.base + "/bucket", headers=self.h, timeout=30, json={
-            "id": BUCKET, "name": BUCKET, "public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": ["video/mp4"]})
+            "id": bucket, "name": bucket, "public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": [mime]})
         if r.status_code not in (200, 201) and "exist" not in r.text.lower():
-            raise RuntimeError(f"Couldn't make the {BUCKET} bucket: {r.status_code} {r.text[:200]}")
+            raise RuntimeError(f"Couldn't make the {bucket} bucket: {r.status_code} {r.text[:200]}")
 
     def put(self, name, path):
         with open(path, "rb") as f:
-            r = requests.post(f"{self.base}/object/{BUCKET}/{name}", data=f, timeout=120, headers={
-                **self.h, "content-type": "video/mp4", "x-upsert": "true", "cache-control": "max-age=31536000"})
+            r = requests.post(f"{self.base}/object/{self.bucket}/{name}", data=f, timeout=120, headers={
+                **self.h, "content-type": self.mime, "x-upsert": "true", "cache-control": "max-age=31536000"})
         if r.status_code not in (200, 201):
             raise RuntimeError(f"Upload failed: {r.status_code} {r.text[:200]}")
-        return f"{self.base}/object/public/{BUCKET}/{name}"
+        return f"{self.base}/object/public/{self.bucket}/{name}"
 
 
 def test(url):
@@ -241,9 +297,31 @@ def test(url):
         print(f"Saved {out}: {size / 1e6:.1f} MB")
         print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
                              capture_output=True, text=True).stdout)
+    ok = False
     if len(paths) == 2:
         ok, why = tall_ok(*paths.values())
         print("tall cut", "used:" if ok else "not used:", why)
+    if not ok:
+        out = os.path.join(tempfile.gettempdir(), f"motion-test-{slug}-ours.mp4")
+        print(f"Saved our tall clip {out}: {tall_clip(list(paths.values())[0], out) / 1e6:.1f} MB")
+
+
+def tall_test(srcs):
+    """Each source: an image file or address, or "search:Album Artist" (the cover from Apple's search)."""
+    for src in srcs:
+        if src.startswith("search:"):
+            r = requests.get("https://itunes.apple.com/search", timeout=30,
+                             params={"term": src[7:], "entity": "album", "limit": 1}).json()["results"]
+            if not r:
+                print(f"{src}: not found")
+                continue
+            print(f"{src}: {r[0]['collectionName']} by {r[0]['artistName']}")
+            src, slug = r[0]["artworkUrl100"].replace("100x100", "600x600"), src[7:]
+        else:
+            slug = src.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:40]
+        out = os.path.join(tempfile.gettempdir(), f"tall-test-{slug}.jpg")
+        print(f"{src}: {tall_still(src, out) / 1e3:.0f} KB -> {out}")
 
 
 def run(all_again):
@@ -286,6 +364,11 @@ def run(all_again):
                                 print(f"   tall cut not used: {why}")
                         else:
                             print("   no tall cut")
+                        if not motion_tall:   # our own tall version of the square clip
+                            out = os.path.join(d, "ours.mp4")
+                            size = tall_clip(os.path.join(d, "clip.mp4"), out)
+                            motion_tall = store.put(f"{row['id']}-{aid}-ours.mp4", out)
+                            print(f"   saved our tall clip {size / 1e6:.1f} MB")
                     found += 1
                 else:
                     print("   Apple has no motion art for this one")
@@ -298,17 +381,58 @@ def run(all_again):
                 failed += 1
                 print(f"   ::warning::{row['album']}: {e}")
     print(f"Done: {found} with motion, {none} without, {failed} failed")
-    if failed and not (found or none):
-        sys.exit(1)
+    return not (failed and not (found or none))
+
+
+def stills(db_url):
+    """Our tall version of every album's cover (cover changed since the last one, or none yet). No Apple calls."""
+    import psycopg
+    from psycopg.rows import dict_row
+    import hashlib
+
+    store = Storage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"], STILLS, "image/jpeg")
+    made = failed = 0
+    with psycopg.connect(db_url, row_factory=dict_row, autocommit=True) as db:
+        rows = db.execute(f"""
+            select id, album, cover from club.albums
+             where album is not null and coalesce(cover, '') <> '' and tall_art_src is distinct from cover
+             order by id desc limit {MAX_STILLS_PER_RUN}""").fetchall()
+        print(f"{len(rows)} tall cover(s) to make")
+        for row in rows:
+            try:
+                with tempfile.TemporaryDirectory() as d:
+                    out = os.path.join(d, "tall.jpg")
+                    size = tall_still(row["cover"], out)
+                    h = hashlib.sha1(row["cover"].encode()).hexdigest()[:10]
+                    url = store.put(f"{row['id']}-{h}.jpg", out)
+                db.execute("update club.albums set tall_art = %s, tall_art_src = %s where id = %s and cover = %s",
+                           (url, row["cover"], row["id"], row["cover"]))
+                print(f"- {row['id']}: {row['album']}: {size / 1e3:.0f} KB")
+                made += 1
+            except Exception as e:
+                failed += 1
+                print(f"   ::warning::tall cover for {row['album']}: {e}")
+    print(f"Tall covers: {made} made, {failed} failed")
+    return made
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--test", nargs="+")
+    ap.add_argument("--tall-test", nargs="+")
     a = ap.parse_args()
-    if a.test:
+    if a.tall_test:
+        tall_test(a.tall_test)
+    elif a.test:
         for u in a.test:
             test(u)
     else:
-        run(a.all)
+        try:
+            ok = run(a.all)
+        except Exception as e:   # Apple being down shouldn't stop our own tall covers
+            print(f"::warning::Motion covers: {e}")
+            ok = False
+        stills(os.environ["DB_URL"])
+        if not ok:
+            sys.exit(1)

@@ -372,7 +372,7 @@ async function getData(s: Session | null) {
   const [members, seasons, rows, ratings] = await Promise.all([
     loadMembers(), loadSeasons(),
     sql`select id, kind, to_char(week, 'YYYY-MM-DD') week, album, artist, year, picked_by, cover, spotify, apple,
-               spotify_artist, apple_artist, tracks, genre, apple_id, motion, motion_tall from club.albums order by id`,
+               spotify_artist, apple_artist, tracks, genre, apple_id, motion, motion_tall, tall_art, tall_art_src from club.albums order by id`,
     sql`select album_id, member, score, fav, least, comment, rated_at from club.ratings`,
   ]);
   await fillLookups(rows);
@@ -401,6 +401,7 @@ async function getData(s: Session | null) {
       apple: r.apple || L.searchLink("apple", r.album + " " + (r.artist || "")),
       cover: r.cover || "", spotifyArtist: r.spotify_artist || "", appleArtist: r.apple_artist || "",
       motion: r.motion || "", motionTall: r.motion_tall || "",
+      tallArt: r.tall_art && r.cover && r.tall_art_src === r.cover ? r.tall_art : "",
       ratedAt: share ? {} : per((x) => x.rated_at ? new Date(x.rated_at).getTime() : null, null),
     };
   };

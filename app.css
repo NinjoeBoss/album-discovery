@@ -1248,8 +1248,13 @@
   .aart .cover { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 0; box-shadow: none; margin: 0; max-width: none; }
   /* until the tall clip plays, the still cover sits where the clip shows it: same size, at the bottom, never cropped */
   .aart.tall .cover { object-fit: contain; object-position: center bottom; }
+  /* our own tall cover (the art's top edge carried on above it) fades in over the square one once it's loaded */
+  .aart .tallart { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s ease; }
+  .aart .tallart.in { opacity: 1; }
   .aart .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; background: transparent; transition: opacity .7s ease; }
   .aart.moving .mov { opacity: 1; }
+  /* a square clip in a tall box (before our tall clip is made): over the art, at the bottom */
+  .aart.tall .mov.sq { top: auto; height: auto; aspect-ratio: 1; }
   html.stillcovers .aart .mov { display: none; }
   /* only the bottom melts into the page, gently, like Apple's */
   .aart .afade { position: absolute; left: 0; right: 0; bottom: -1px; height: 34%; z-index: 3; pointer-events: none;
