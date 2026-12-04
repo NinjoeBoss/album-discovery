@@ -342,7 +342,8 @@ def test(url):
         r = requests.get("https://itunes.apple.com/search", timeout=30,
                          params={"term": url[7:], "entity": "album", "limit": 1}).json()["results"]
         if not r:
-            sys.exit(f"{url}: not found")
+            print(f"{url}: not found")
+            return
         url = r[0]["collectionViewUrl"]
         print(f"{r[0]['collectionName']} by {r[0]['artistName']}: {url}")
     m = re.search(r"music\.apple\.com/(\w\w)/album/(?:[^/?#]+/)?(\d+)", url)
