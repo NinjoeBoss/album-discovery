@@ -10,6 +10,11 @@ Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be rea
   python motion.py                 albums not checked yet, plus "Apple has none" older than a week
   python motion.py --all           every album again
   python motion.py --test URL      one Apple Music album link: download and encode only, no database
+  python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
+
+Our own tall clip: albums with a square clip but no usable tall cut get a tall (3:4) version made from the square one
+(tall_filter), so every live album fills the top of the popup the same way. Still covers aren't made tall: the app
+shows them like Apple's still album page (centered, rounded).
 
 Needs DB_URL, SUPABASE_URL and SUPABASE_KEY (service key) except with --test. Needs ffmpeg.
 """
@@ -172,6 +177,52 @@ def tall_ok(square_mp4, tall_mp4):
     return True, f"same size as the square clip (zoom {z}, match {m})"
 
 
+def tall_filter(w=SIZE):
+    """ffmpeg filter that turns square art (a cover, or every frame of a clip) into w x 4w/3: the art at the bottom at
+    its usual size, and a solid band above it in the color of the art's top edge (its average). No blur: the art's top
+    6% fades into that color, the way the bottom of the popup art fades into the page. Plain tops carry on with no line
+    at all; busy ones sit under a clean band of their own color. (Dec 4: a blurred continuation of the top edge was
+    tried first and looked smeared on busy covers.)"""
+    b, f, h = w // 3, int(w * 0.06), w + w // 3
+    k = f"255*clip(({b + f}-Y)/{f}\\,0\\,1)"
+    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=2[art][s];"
+            f"[s]crop={w}:{w // 30}:0:0,scale=1:1:flags=area,scale={w}:{h},format=gbrp,split=3[c1][c2][k];"
+            f"[c1]crop={w}:{b}:0:0[band];[band][art]vstack[base];"
+            f"[k]geq=r='{k}':g='{k}':b='{k}'[m];"
+            f"[base][c2][m]maskedmerge,format=yuv420p")
+
+
+def big_cover(url):
+    """Apple covers come at 600px; ask for 1200 so the 960px tall version is sharp."""
+    if re.search(r"mzstatic\.com/", url or ""):
+        return re.sub(r"/\d+x\d+([a-z-]*)\.(jpg|jpeg|png|webp)$", r"/1200x1200\1.\2", url, flags=re.I)
+    return url
+
+
+def tall_still(src, out):
+    """Our tall version of a cover (a local file or an address) as a JPEG."""
+    if re.match(r"https?://", src):
+        r = requests.get(big_cover(src), timeout=30, headers={"user-agent": UA})
+        if r.status_code != 200 and big_cover(src) != src:
+            r = requests.get(src, timeout=30, headers={"user-agent": UA})
+        r.raise_for_status()
+        src = out + ".src"
+        with open(src, "wb") as f:
+            f.write(r.content)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-filter_complex", "[0:v]" + tall_filter(),
+                    "-frames:v", "1", "-q:v", "3", out], check=True, timeout=120)
+    return os.path.getsize(out)
+
+
+def tall_clip(square_mp4, out):
+    """Our tall version of a square clip: tall_filter on every frame, encoded like the others."""
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", square_mp4, "-an", "-filter_complex", "[0:v]" + tall_filter(),
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "1800k", "-bufsize", "3600k",
+           "-profile:v", "high", "-movflags", "+faststart", out]
+    subprocess.run(cmd, check=True, timeout=900)
+    return os.path.getsize(out)
+
+
 def ids_for(row):
     """(country, album id) pairs to try: the exact edition tapped when adding, then the saved Apple link."""
     out, country = [], "us"
@@ -198,23 +249,24 @@ def find_clip(apple, row):
 
 
 class Storage:
-    def __init__(self, base, key):
+    def __init__(self, base, key, bucket=BUCKET, mime="video/mp4"):
         self.base = base.rstrip("/") + "/storage/v1"
+        self.bucket, self.mime = bucket, mime
         self.h = {"apikey": key}
         if key.startswith("ey"):            # the older JWT service key also goes in Authorization
             self.h["authorization"] = "Bearer " + key
         r = requests.post(self.base + "/bucket", headers=self.h, timeout=30, json={
-            "id": BUCKET, "name": BUCKET, "public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": ["video/mp4"]})
+            "id": bucket, "name": bucket, "public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": [mime]})
         if r.status_code not in (200, 201) and "exist" not in r.text.lower():
-            raise RuntimeError(f"Couldn't make the {BUCKET} bucket: {r.status_code} {r.text[:200]}")
+            raise RuntimeError(f"Couldn't make the {bucket} bucket: {r.status_code} {r.text[:200]}")
 
     def put(self, name, path):
         with open(path, "rb") as f:
-            r = requests.post(f"{self.base}/object/{BUCKET}/{name}", data=f, timeout=120, headers={
-                **self.h, "content-type": "video/mp4", "x-upsert": "true", "cache-control": "max-age=31536000"})
+            r = requests.post(f"{self.base}/object/{self.bucket}/{name}", data=f, timeout=120, headers={
+                **self.h, "content-type": self.mime, "x-upsert": "true", "cache-control": "max-age=31536000"})
         if r.status_code not in (200, 201):
             raise RuntimeError(f"Upload failed: {r.status_code} {r.text[:200]}")
-        return f"{self.base}/object/public/{BUCKET}/{name}"
+        return f"{self.base}/object/public/{self.bucket}/{name}"
 
 
 def test(url):
@@ -241,9 +293,31 @@ def test(url):
         print(f"Saved {out}: {size / 1e6:.1f} MB")
         print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
                              capture_output=True, text=True).stdout)
+    ok = False
     if len(paths) == 2:
         ok, why = tall_ok(*paths.values())
         print("tall cut", "used:" if ok else "not used:", why)
+    if not ok:
+        out = os.path.join(tempfile.gettempdir(), f"motion-test-{slug}-ours.mp4")
+        print(f"Saved our tall clip {out}: {tall_clip(list(paths.values())[0], out) / 1e6:.1f} MB")
+
+
+def tall_test(srcs):
+    """Each source: an image file or address, or "search:Album Artist" (the cover from Apple's search)."""
+    for src in srcs:
+        if src.startswith("search:"):
+            r = requests.get("https://itunes.apple.com/search", timeout=30,
+                             params={"term": src[7:], "entity": "album", "limit": 1}).json()["results"]
+            if not r:
+                print(f"{src}: not found")
+                continue
+            print(f"{src}: {r[0]['collectionName']} by {r[0]['artistName']}")
+            src, slug = r[0]["artworkUrl100"].replace("100x100", "600x600"), src[7:]
+        else:
+            slug = src.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:40]
+        out = os.path.join(tempfile.gettempdir(), f"tall-test-{slug}.jpg")
+        print(f"{src}: {tall_still(src, out) / 1e3:.0f} KB -> {out}")
 
 
 def run(all_again):
@@ -286,6 +360,11 @@ def run(all_again):
                                 print(f"   tall cut not used: {why}")
                         else:
                             print("   no tall cut")
+                        if not motion_tall:   # our own tall version of the square clip
+                            out = os.path.join(d, "ours.mp4")
+                            size = tall_clip(os.path.join(d, "clip.mp4"), out)
+                            motion_tall = store.put(f"{row['id']}-{aid}-ours.mp4", out)
+                            print(f"   saved our tall clip {size / 1e6:.1f} MB")
                     found += 1
                 else:
                     print("   Apple has no motion art for this one")
@@ -298,17 +377,20 @@ def run(all_again):
                 failed += 1
                 print(f"   ::warning::{row['album']}: {e}")
     print(f"Done: {found} with motion, {none} without, {failed} failed")
-    if failed and not (found or none):
-        sys.exit(1)
+    return not (failed and not (found or none))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--test", nargs="+")
+    ap.add_argument("--tall-test", nargs="+")
     a = ap.parse_args()
-    if a.test:
+    if a.tall_test:
+        tall_test(a.tall_test)
+    elif a.test:
         for u in a.test:
             test(u)
     else:
-        run(a.all)
+        if not run(a.all):
+            sys.exit(1)
