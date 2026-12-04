@@ -1890,7 +1890,9 @@ function openAlbum(row) {
   var hid = veiled(a);
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
     (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero">' + artFor(a) +
-    '<div class="mhead"><div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div><h2>' + albumLink(a) + '</h2><div class="by">by ' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div>' + (a.genre ? '<div class="gtag">' + esc(a.genre) + '</div>' : '') + '</div>' +
+    '<div class="mhead"><h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + '</div>' +
+      ((a.genre || a.year) ? '<div class="ameta">' + [a.genre, a.year].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
+      '<div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div></div>' +
     '<div class="mbody"><div class="tiles"><div class="tile" style="background:' + color(a.pickedBy) + '"><b>' + (a.shared ? 'Shared by' : 'Picked by') + '</b><span class="who2">' + face(a.pickedBy, 'mini') + esc(a.pickedBy) + '</span></div>' +
     '<div class="tile"><b>Group avg</b><span>' + (a.avg == null ? 'Not rated yet' : hid ? 'Hidden until you rate' : cnt(a.avg) + ' <span class="stars">' + stars(a.avg) + '</span>') + '</span></div>' +
     (a.shared ? '<div class="tile"><b>Alongside</b><span>' + esc((shareMain(a) || {}).album || 'That week\'s pick') + '</span></div>'
@@ -2069,17 +2071,18 @@ function discFor(a) {
   var f = myFormat(), mov = movTag(a);
   return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '</span></div>';
 }
-/* The album popup's art, like an Apple Music album page: the cover (or its motion clip) fills the top of
- * the screen edge to edge and fades into the album's color, with the title, ratings and the rest below. */
+/* The album popup's art, like an Apple Music album page: the art fills the top of the screen edge to edge, under
+ * the status bar, and fades into the album's color, with the title, ratings and the rest below. Albums with
+ * Apple's tall motion cut play that (taller than square, so the art sits lower, as on Apple's album page);
+ * anything else shows the square cover (or square clip). */
 function artFor(a) {
-  var mov = movTag(a);
-  // --art: a blurred copy of the cover fills the band above it (under the status bar), so the art starts a little lower but still bleeds to the top
-  var bg = a.cover ? ' style="--art:url(\'' + esc(String(a.cover).replace(/'/g, '%27')) + '\')"' : '';
-  return '<div class="aart' + (mov ? ' hasmov' : '') + '"' + bg + '><div class="asq">' + img(a, 'cover') + mov + '</div><span class="ablur"></span><span class="afade"></span></div>';
+  var tall = !!(a.motionTall && a.cover), mov = tall ? movTag(a, a.motionTall) : movTag(a);
+  return '<div class="aart' + (mov ? ' hasmov' : '') + (tall ? ' tall' : '') + '">' + img(a, 'cover') + mov + '<span class="afade"></span></div>';
 }
 /* Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). playMotion starts it. */
-function movTag(a) {
-  return a && a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>' : '';
+function movTag(a, src) {
+  return a && a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"' +
+    (src ? ' data-src="' + esc(src) + '"' : '') + '></video>' : '';
 }
 /* Like Apple Music: the still cover shows first, then the clip fades in over it once it's actually playing
  * (Apple's first frame matches the cover, so it looks like the cover comes to life). Anything that stops it
@@ -2088,12 +2091,12 @@ function movTag(a) {
 function playMotion(box, a) {
   var v = box && box.querySelector('.mov');
   if (!v || !a || !a.motion) return;
-  var still = function () { box.classList.remove('hasmov', 'moving'); v.pause(); v.removeAttribute('src'); };
+  var still = function () { box.classList.remove('hasmov', 'moving', 'tall'); v.pause(); v.removeAttribute('src'); };
   if (calm() || document.documentElement.classList.contains('stillcovers') || (navigator.connection && navigator.connection.saveData)) { still(); return; }
   v.muted = true;
   v.addEventListener('playing', function () { box.classList.add('moving'); }, { once: true });
   v.addEventListener('error', still, { once: true });
-  v.src = a.motion;
+  v.src = v.getAttribute('data-src') || a.motion; // the popup's tall cut, or the square clip
   var p = v.play();
   if (p && p.catch) p.catch(still);
 }
@@ -2115,7 +2118,7 @@ function homeMotionPause(pause) {
 /* scope: the popup (closing it) or the whole page (moving covers turned off). */
 function stopMotion(scope) {
   Array.prototype.forEach.call((scope || document.getElementById('modal')).querySelectorAll('.mov'), function (v) {
-    v.pause(); v.parentNode.classList.remove('hasmov', 'moving'); v.removeAttribute('src');
+    v.pause(); v.parentNode.classList.remove('hasmov', 'moving', 'tall'); v.removeAttribute('src');
   });
 }
 function formatSample() {
