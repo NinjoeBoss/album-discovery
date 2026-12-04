@@ -1927,6 +1927,7 @@ function openAlbum(row) {
   openScrim(true);
   albumGlow(a);
   coverTilt();
+  motionCover(a);
   runCounts(document.getElementById('modal'));
   loadSongLinks(a);
 }
@@ -2068,7 +2069,29 @@ function myFormat() { return rateState.member ? formatOf(rateState.member) : 'vi
 /* The big cover in the album popup, in your format. */
 function discFor(a) {
   var f = myFormat();
-  return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap">' + img(a, 'cover') + '</span></div>';
+  // Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). motionCover starts it.
+  var mov = a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>' : '';
+  return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '</span></div>';
+}
+/* Like Apple Music: the still cover shows first, then the clip fades in over it once it's actually playing
+ * (Apple's first frame matches the cover, so it looks like the cover comes to life). Anything that stops it
+ * (moving covers off, Reduce Motion, Low Data Mode, Low Power Mode blocking autoplay, a failed load)
+ * leaves the still cover with its usual drift. */
+function motionCover(a) {
+  var w = document.querySelector('#modal .cwrap'), v = w && w.querySelector('.mov');
+  if (!v) return;
+  var still = function () { w.classList.remove('hasmov', 'moving'); v.pause(); v.removeAttribute('src'); };
+  if (calm() || document.documentElement.classList.contains('stillcovers') || (navigator.connection && navigator.connection.saveData)) { still(); return; }
+  v.muted = true;
+  v.addEventListener('playing', function () { w.classList.add('moving'); }, { once: true });
+  v.addEventListener('error', still, { once: true });
+  v.src = a.motion;
+  var p = v.play();
+  if (p && p.catch) p.catch(still);
+}
+function stopMotion() {
+  var v = document.querySelector('#modal .mov');
+  if (v) { v.pause(); v.closest('.cwrap').classList.remove('hasmov', 'moving'); v.removeAttribute('src'); }
 }
 function formatSample() {
   var me = rateState.member, w = thisWeek(), fav = favsOf(me)[0];
@@ -2112,6 +2135,7 @@ function applyMotion() {
   var r = document.documentElement;
   r.classList.toggle('nomotion', !motionOn());
   r.classList.toggle('stillcovers', !motionOn() || !coversMoving());
+  if (r.classList.contains('stillcovers') && typeof stopMotion === 'function') stopMotion();
 }
 function toggleCovers() { if (!motionOn()) return; storeSet('ad.covers', coversMoving() ? 'off' : 'on'); applyMotion(); refreshMotionBox(); }
 function toggleMotion() { storeSet('ad.motion', motionOn() ? 'off' : 'on'); applyMotion(); refreshMotionBox(); }
@@ -2119,7 +2143,7 @@ function motionBox() {
   var all = motionOn(), cov = all && coversMoving(), sys = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   return '<div id="motionBox"><div class="pushlist">' +
     '<button class="pushrow" role="switch" aria-checked="' + cov + '"' + (all ? '' : ' aria-disabled="true"') + ' onclick="toggleCovers()"><span><b>Moving covers</b><small>' +
-      (all ? 'Records spin, CDs catch the light, tape reels turn, and the big cover drifts and tilts' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
+      (all ? 'Records spin, CDs catch the light, tape reels turn, the big cover drifts and tilts, and albums with Apple Music motion art play it' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
     '<button class="pushrow" role="switch" aria-checked="' + all + '" onclick="toggleMotion()"><span><b>Animations</b><small>Slides, fades, confetti and everything else that moves</small></span><i class="tgl' + (all ? ' on' : '') + '"></i></button>' +
     '</div>' + (sys && all ? '<div class="mt8 t2">Reduce Motion is on in your phone\'s settings, so the app is keeping still anyway.</div>' : '') + '</div>';
 }
@@ -2363,6 +2387,7 @@ function closeAlbum(swipedMs) {
   var s = document.getElementById('scrim');
   if (!flowOpen) document.body.classList.remove('locked'); // Cover Flow underneath keeps the page still
   if (popupOpen) { popupOpen = false; syncBack(); }
+  stopMotion();
   if (!s.classList.contains('on')) return;
   if (typeof swipedMs === 'number') {
     clearTimeout(closeTimer);
