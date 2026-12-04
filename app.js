@@ -903,8 +903,8 @@ function renderHome() {
   var glow = (ART && a.cover && ART[a.cover]) || hexRgb(color(a.pickedBy, true));
   // Tapping the cover (or the row of faces) opens the full album popup: everyone's scores, songs and comments.
   var open = ' onclick="openAlbum(' + a.row + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openAlbum(' + a.row + ')}" role="button" tabindex="0"';
-  var h = installCard() + '<div class="card hero" data-row="' + a.row + '" style="--glow:' + glow + '"><div class="hart open"' + open + ' aria-label="See everyone\'s ratings for ' + esc(a.album) + '">' +
-    (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + img(a, 'cover') + '</div><div>' +
+  var h = installCard() + '<div class="card hero" data-row="' + a.row + '" style="--glow:' + glow + '"><div class="hart open fmtd fmt-' + myFormat() + '"' + open + ' aria-label="See everyone\'s ratings for ' + esc(a.album) + '">' +
+    (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + '<span class="hmedia">' + mediaBits(myFormat()) + '</span>' + img(a, 'cover') + '</div><div>' +
     '<div class="htop"><div><div class="eyebrow">This week\'s pick · ' + esc(fmtDate(a.date, true)) + '</div>' +
     '<h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div></div></div>' +
     (a.avg == null ? '' : veiled(a) ? '<div class="bigavg hid"><b>?</b><small>group avg shows after you rate</small></div>'
@@ -1341,7 +1341,7 @@ function albumCards(list) {
   list.forEach(function (a) {
     var soon = a.date && a.date > D.today;
     var now = !soon && a === cur;
-    h += '<div class="gcard ' + medalClass(a) + '" onclick="openAlbum(' + a.row + ')">' + img(a, 'cover') +
+    h += '<div class="gcard ' + medalClass(a) + '" onclick="openAlbum(' + a.row + ')">' + inFormat(myFormat(), img(a, 'cover')) +
       '<div class="info">' + (now ? '<div class="nowtag">This week</div>' : '') + '<div class="t1">' + esc(a.album) + '</div><div class="t2">' + artistLink(a) + '</div>' +
       '<div class="mt4 t2">' + (a.shared ? 'Shared by ' + esc(a.pickedBy) + ' · ' + (a.avg == null ? 'Not rated yet' : veiled(a) ? 'Rate to see' : '<b>' + fmt(a.avg) + '</b>') : soon ? 'Coming ' + esc(fmtDate(a.date)) + ' · ' + esc(a.pickedBy) : a.avg == null ? 'Not rated yet' : veiled(a) ? 'Rate it to see the score' : '<b>' + fmt(a.avg) + '</b>') + '</div></div></div>';
   });
@@ -2063,9 +2063,12 @@ function mediaBits(f) {
 function inFormat(f, art) {
   return '<span class="fbox fmt-' + f + '"><span class="fm">' + mediaBits(f) + '</span><span class="fart">' + art + '</span></span>';
 }
-/* The big cover in the album popup, in the picker's format. */
+/* Your own format: how albums look across the app for you (Home, Albums, album popups).
+   Profiles still show each member's own format. */
+function myFormat() { return rateState.member ? formatOf(rateState.member) : 'vinyl'; }
+/* The big cover in the album popup, in your format. */
 function discFor(a) {
-  var f = formatOf(a.pickedBy);
+  var f = myFormat();
   return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap">' + img(a, 'cover') + '</span></div>';
 }
 function formatSample() {
@@ -2079,7 +2082,7 @@ function formatBox() {
     return '<button role="radio" aria-checked="' + (cur === o[0]) + '" class="' + (cur === o[0] ? 'on' : '') + '" onclick="setFormat(\'' + o[0] + '\')">' +
       inFormat(o[0], art) + '<b>' + o[1] + '</b></button>';
   }).join('') + '</div>';
-  return '<div id="formatBox">' + h + '<div class="mt8 t2">' + esc(formatMsg || 'How your albums show on your profile, Top 4 and picks. Everyone in the club sees it.') + '</div></div>';
+  return '<div id="formatBox">' + h + '<div class="mt8 t2">' + esc(formatMsg || 'How albums look for you on Home, Albums and every album you open. The club sees it on your profile and Top 4.') + '</div></div>';
 }
 function refreshFormatBox() { var el = document.getElementById('formatBox'); if (el) el.outerHTML = formatBox(); }
 /* Shows right away, then saves to the account. Goes back if the server says no. */
@@ -2090,13 +2093,13 @@ function setFormat(f) {
   D.formats = D.formats || {};
   D.formats[me] = f; formatPending = f; formatMsg = '';
   storeSet('ad.data', JSON.stringify(D));
-  refreshFormatBox();
+  refreshFormatBox(); safeRedraw();
   api('setFormat', [f]).then(function () {
     if (formatPending === f) formatPending = '';
   }, function (e) {
     if (formatPending !== f) return;
     formatPending = ''; D.formats[me] = before; storeSet('ad.data', JSON.stringify(D));
-    formatMsg = 'Couldn\'t save: ' + errText(e); refreshFormatBox(); formatMsg = '';
+    formatMsg = 'Couldn\'t save: ' + errText(e); refreshFormatBox(); formatMsg = ''; safeRedraw();
   });
 }
 
