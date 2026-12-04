@@ -2071,22 +2071,23 @@ function discFor(a) {
   var f = myFormat(), mov = movTag(a);
   return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '</span></div>';
 }
-/* The album popup's art, like an Apple Music album page: the art fills the top of the screen edge to edge, under
- * the status bar, and fades into the album's color, with the title, ratings and the rest below. Every album is tall
- * (3:4, the art at the bottom at its usual size): albums with motion play Apple's tall cut, or our own tall version
- * of the square clip; still albums show our own tall version of the cover (the Motion covers workflow makes both:
- * the art's top edge carried on, soft, above it). Until the tall still loads (or for a brand new pick that doesn't
- * have one yet) the square cover sits at the bottom where the art will be. */
+/* The album popup's art, like an Apple Music album page. Live albums (Apple's motion art): the clip fills the top of the
+ * screen edge to edge, under the status bar, and fades into the album's color; tall (3:4) with Apple's tall cut, or our
+ * own tall version of the square clip. Albums that aren't live (or when the clip can't play): Apple's still album page,
+ * the cover centered with rounded corners and a soft shadow on the album's color, title below. */
 function artFor(a) {
-  if (!a.cover) return '<div class="aart">' + img(a, 'cover') + '<span class="afade"></span></div>';
-  var own = !!a.tallArt, tall = own || !!a.motionTall, mov = a.motionTall ? movTag(a, a.motionTall) : movTag(a);
-  if (mov && tall && !a.motionTall) mov = mov.replace('class="mov"', 'class="mov sq"'); // square clip only: over the art, at the bottom
-  return '<div class="aart' + (mov ? ' hasmov' : '') + (tall ? ' tall' : '') + '"' + (own ? ' data-tallstill' : '') + '>' + img(a, 'cover') +
-    (own ? '<img class="tallart" src="' + esc(a.tallArt) + '" alt="" onload="this.classList.add(\'in\')" onerror="this.remove()">' : '') +
-    mov + '<span class="afade"></span></div>';
+  if (!a.motion || !a.cover || stillArt()) return '<div class="aart inset">' + img(a, 'cover') + '</div>';
+  return '<div class="aart hasmov' + (a.motionTall ? ' tall' : '') + '">' + img(a, 'cover') + movTag(a, a.motionTall) + '<span class="afade"></span></div>';
 }
-/* After a clip stops, the box stays tall only if it has our tall still to show. */
-function untall(box) { if (!box.hasAttribute('data-tallstill')) box.classList.remove('tall'); }
+/* Clips won't play: Moving covers off, Reduce Motion, Low Data Mode. */
+function stillArt() {
+  return calm() || document.documentElement.classList.contains('stillcovers') || !!(navigator.connection && navigator.connection.saveData);
+}
+/* A clip stopped: the popup art goes back to the still album page look. */
+function unlive(box) {
+  box.classList.remove('hasmov', 'moving', 'tall');
+  if (box.classList.contains('aart')) box.classList.add('inset');
+}
 /* Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). playMotion starts it. */
 function movTag(a, src) {
   return a && a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"' +
@@ -2099,8 +2100,8 @@ function movTag(a, src) {
 function playMotion(box, a) {
   var v = box && box.querySelector('.mov');
   if (!v || !a || !a.motion) return;
-  var still = function () { box.classList.remove('hasmov', 'moving'); untall(box); v.pause(); v.removeAttribute('src'); };
-  if (calm() || document.documentElement.classList.contains('stillcovers') || (navigator.connection && navigator.connection.saveData)) { still(); return; }
+  var still = function () { unlive(box); v.pause(); v.removeAttribute('src'); };
+  if (stillArt()) { still(); return; }
   v.muted = true;
   v.addEventListener('playing', function () { box.classList.add('moving'); }, { once: true });
   v.addEventListener('error', still, { once: true });
@@ -2126,7 +2127,7 @@ function homeMotionPause(pause) {
 /* scope: the popup (closing it) or the whole page (moving covers turned off). */
 function stopMotion(scope) {
   Array.prototype.forEach.call((scope || document.getElementById('modal')).querySelectorAll('.mov'), function (v) {
-    v.pause(); v.parentNode.classList.remove('hasmov', 'moving'); untall(v.parentNode); v.removeAttribute('src');
+    v.pause(); unlive(v.parentNode); v.removeAttribute('src');
   });
 }
 function formatSample() {

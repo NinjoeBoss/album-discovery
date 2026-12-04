@@ -12,10 +12,9 @@ Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be rea
   python motion.py --test URL      one Apple Music album link: download and encode only, no database
   python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
 
-Our own tall art: every album gets a tall (3:4) version of its cover, so the album popup looks the same for every album,
-not only the ones Apple made a tall motion cut for. The cover sits at the bottom at its normal size under a solid band
-in the color of its top edge, which the art fades into (tall_filter). Albums with a square clip but no usable tall cut
-get the same treatment frame by frame, so the band above moves with the clip.
+Our own tall clip: albums with a square clip but no usable tall cut get a tall (3:4) version made from the square one
+(tall_filter), so every live album fills the top of the popup the same way. Still covers aren't made tall: the app
+shows them like Apple's still album page (centered, rounded).
 
 Needs DB_URL, SUPABASE_URL and SUPABASE_KEY (service key) except with --test. Needs ffmpeg.
 """
@@ -38,8 +37,6 @@ SIZE = 960            # pixels across; the popup cover is at most ~380 points wi
 RECHECK_DAYS = 7      # labels add motion art after release, so "none" is asked again weekly
 MAX_PER_RUN = 40
 MAX_TALL_ZOOM = 1.1   # Apple's tall cut is used only when it shows the art at the same size as the square one
-STILLS = "tall"       # bucket for our own tall stills
-MAX_STILLS_PER_RUN = 200
 
 
 class Apple:
@@ -383,38 +380,6 @@ def run(all_again):
     return not (failed and not (found or none))
 
 
-def stills(db_url):
-    """Our tall version of every album's cover (cover changed since the last one, or none yet). No Apple calls."""
-    import psycopg
-    from psycopg.rows import dict_row
-    import hashlib
-
-    store = Storage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"], STILLS, "image/jpeg")
-    made = failed = 0
-    with psycopg.connect(db_url, row_factory=dict_row, autocommit=True) as db:
-        rows = db.execute(f"""
-            select id, album, cover from club.albums
-             where album is not null and coalesce(cover, '') <> '' and tall_art_src is distinct from cover
-             order by id desc limit {MAX_STILLS_PER_RUN}""").fetchall()
-        print(f"{len(rows)} tall cover(s) to make")
-        for row in rows:
-            try:
-                with tempfile.TemporaryDirectory() as d:
-                    out = os.path.join(d, "tall.jpg")
-                    size = tall_still(row["cover"], out)
-                    h = hashlib.sha1(row["cover"].encode()).hexdigest()[:10]
-                    url = store.put(f"{row['id']}-{h}.jpg", out)
-                db.execute("update club.albums set tall_art = %s, tall_art_src = %s where id = %s and cover = %s",
-                           (url, row["cover"], row["id"], row["cover"]))
-                print(f"- {row['id']}: {row['album']}: {size / 1e3:.0f} KB")
-                made += 1
-            except Exception as e:
-                failed += 1
-                print(f"   ::warning::tall cover for {row['album']}: {e}")
-    print(f"Tall covers: {made} made, {failed} failed")
-    return made
-
-
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--all", action="store_true")
@@ -427,11 +392,5 @@ if __name__ == "__main__":
         for u in a.test:
             test(u)
     else:
-        try:
-            ok = run(a.all)
-        except Exception as e:   # Apple being down shouldn't stop our own tall covers
-            print(f"::warning::Motion covers: {e}")
-            ok = False
-        stills(os.environ["DB_URL"])
-        if not ok:
+        if not run(a.all):
             sys.exit(1)

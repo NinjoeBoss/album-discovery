@@ -22,9 +22,8 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return; // sheet requests are POSTs: always live
   var url = new URL(req.url);
 
-  // Album art from Apple, and our own tall covers (each file name is new when the cover changes):
-  // keep a copy so covers show instantly and offline.
-  if (/mzstatic\.com$/.test(url.hostname) || /\/storage\/v1\/object\/public\/tall\//.test(url.pathname)) {
+  // Album art from Apple: keep a copy so covers show instantly and offline.
+  if (/mzstatic\.com$/.test(url.hostname)) {
     e.respondWith(caches.open('ad-art').then(function (c) {
       return c.match(req).then(function (hit) {
         return hit || fetch(req).then(function (res) { c.put(req, res.clone()); return res; });
