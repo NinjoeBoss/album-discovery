@@ -1253,13 +1253,13 @@
   .aart .cover.poster ~ .mov { transition-duration: .2s; }
   .aart .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; background: transparent; transition: opacity .7s ease; }
   .aart.moving .mov { opacity: 1; }
-  /* not live: Apple's still album page, the cover centered below the buttons with rounded corners and a soft shadow,
+  /* not live: Apple's still album page, the cover big (86% wide) and centered below the buttons with rounded corners and a soft shadow,
      on the album's color, the title under it */
-  .aart.inset { width: 66%; max-width: 330px; margin: 0 auto; padding-top: calc(env(safe-area-inset-top) + 66px); aspect-ratio: auto;
+  .aart.inset { width: 86%; max-width: 440px; margin: 0 auto; padding-top: calc(env(safe-area-inset-top) + 60px); aspect-ratio: auto;
     overflow: visible; background: none; }
   .aart.inset .cover { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: rgba(0,0,0,.12);
     box-shadow: 0 12px 34px rgba(0,0,0,.30), 0 2px 8px rgba(0,0,0,.18), 0 0 0 .5px rgba(255,255,255,.10); }
-  .scrim.albumview .aart.inset + .mhead { margin-top: 24px; }
+  .scrim.albumview .aart.inset + .mhead { margin-top: 22px; }
   /* the same glow as this week's cover on Home: a blurred, saturated copy of the art behind it and a halo in its color */
   .aart.inset .icov { position: relative; display: block; z-index: 0; }
   .aart.inset .icov .cover { position: relative; }
