@@ -153,7 +153,8 @@
   .hero .open:focus-visible { outline: 3px solid rgb(var(--glow) / .7); outline-offset: 4px; border-radius: var(--r-md); }
   @media (prefers-reduced-motion: no-preference) {
     .hart.open .cover, .faces.open { transition: transform .15s ease, box-shadow .8s ease; }
-    .hart.open:active .cover, .faces.open:active { transform: scale(.97); }
+    .hart.open .mov { transition: opacity .7s ease, transform .15s ease; }
+    .hart.open:active .cover, .hart.open:active .mov, .faces.open:active { transform: scale(.97); }
   }
   .hero .by { font-size: var(--t-lg); color: var(--muted); }
   /* waiting on this week's picker: their photo in place of the cover */
@@ -1198,7 +1199,11 @@
   .cwrap .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none;
     background: transparent; transition: opacity .7s ease; }
   .cwrap.moving .mov { opacity: 1; }
-  html.stillcovers .cwrap .mov { display: none; }
+  /* this week's cover on Home: same clip, laid exactly over the cover */
+  .hart .mov { position: absolute; left: 0; top: 0; z-index: 1; width: 100%; aspect-ratio: 1; height: auto; object-fit: cover; border-radius: var(--r-md);
+    opacity: 0; pointer-events: none; transition: opacity .7s ease; }
+  .hart.moving .mov { opacity: 1; }
+  html.stillcovers .cwrap .mov, html.stillcovers .hart .mov { display: none; }
 
   @keyframes kenburns { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.13) translate(-3%, 2%); } }
   @keyframes sheen { 0%, 78% { transform: translateX(-130%) skewX(-18deg); } 100% { transform: translateX(160%) skewX(-18deg); } }

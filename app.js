@@ -904,7 +904,7 @@ function renderHome() {
   // Tapping the cover (or the row of faces) opens the full album popup: everyone's scores, songs and comments.
   var open = ' onclick="openAlbum(' + a.row + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openAlbum(' + a.row + ')}" role="button" tabindex="0"';
   var h = installCard() + '<div class="card hero" data-row="' + a.row + '" style="--glow:' + glow + '"><div class="hart open"' + open + ' aria-label="See everyone\'s ratings for ' + esc(a.album) + '">' +
-    (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + img(a, 'cover') + '</div><div>' +
+    (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + img(a, 'cover') + movTag(a) + '</div><div>' +
     '<div class="htop"><div><div class="eyebrow">This week\'s pick · ' + esc(fmtDate(a.date, true)) + '</div>' +
     '<h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div></div></div>' +
     (a.avg == null ? '' : veiled(a) ? '<div class="bigavg hid"><b>?</b><small>group avg shows after you rate</small></div>'
@@ -2068,30 +2068,49 @@ function inFormat(f, art) {
 function myFormat() { return rateState.member ? formatOf(rateState.member) : 'vinyl'; }
 /* The big cover in the album popup, in your format. */
 function discFor(a) {
-  var f = myFormat();
-  // Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). motionCover starts it.
-  var mov = a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>' : '';
+  var f = myFormat(), mov = movTag(a);
   return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '</span></div>';
+}
+/* Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). playMotion starts it. */
+function movTag(a) {
+  return a && a.motion && a.cover ? '<video class="mov" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>' : '';
 }
 /* Like Apple Music: the still cover shows first, then the clip fades in over it once it's actually playing
  * (Apple's first frame matches the cover, so it looks like the cover comes to life). Anything that stops it
  * (moving covers off, Reduce Motion, Low Data Mode, Low Power Mode blocking autoplay, a failed load)
- * leaves the still cover with its usual drift. */
-function motionCover(a) {
-  var w = document.querySelector('#modal .cwrap'), v = w && w.querySelector('.mov');
-  if (!v) return;
-  var still = function () { w.classList.remove('hasmov', 'moving'); v.pause(); v.removeAttribute('src'); };
+ * leaves the still cover (in the popup, with its usual drift). box: the element holding the .mov video. */
+function playMotion(box, a) {
+  var v = box && box.querySelector('.mov');
+  if (!v || !a || !a.motion) return;
+  var still = function () { box.classList.remove('hasmov', 'moving'); v.pause(); v.removeAttribute('src'); };
   if (calm() || document.documentElement.classList.contains('stillcovers') || (navigator.connection && navigator.connection.saveData)) { still(); return; }
   v.muted = true;
-  v.addEventListener('playing', function () { w.classList.add('moving'); }, { once: true });
+  v.addEventListener('playing', function () { box.classList.add('moving'); }, { once: true });
   v.addEventListener('error', still, { once: true });
   v.src = a.motion;
   var p = v.play();
   if (p && p.catch) p.catch(still);
 }
-function stopMotion() {
-  var v = document.querySelector('#modal .mov');
-  if (v) { v.pause(); v.closest('.cwrap').classList.remove('hasmov', 'moving'); v.removeAttribute('src'); }
+/* The album popup's cover. The Home cover rests behind it while it's open. */
+function motionCover(a) {
+  homeMotionPause(true);
+  playMotion(document.querySelector('#modal .cwrap'), a);
+}
+/* This week's cover on Home. */
+function homeMotion() {
+  var h = document.querySelector('#app .hero .hart');
+  if (h) playMotion(h, albumByRow(Number(h.closest('.hero').getAttribute('data-row'))));
+}
+function homeMotionPause(pause) {
+  var v = document.querySelector('#app .hart.moving .mov');
+  if (!v) return;
+  if (pause) v.pause(); else { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+}
+/* scope: the popup (closing it) or the whole page (moving covers turned off). */
+function stopMotion(scope) {
+  Array.prototype.forEach.call((scope || document.getElementById('modal')).querySelectorAll('.mov'), function (v) {
+    v.pause(); v.parentNode.classList.remove('hasmov', 'moving'); v.removeAttribute('src');
+  });
 }
 function formatSample() {
   var me = rateState.member, w = thisWeek(), fav = favsOf(me)[0];
@@ -2135,7 +2154,7 @@ function applyMotion() {
   var r = document.documentElement;
   r.classList.toggle('nomotion', !motionOn());
   r.classList.toggle('stillcovers', !motionOn() || !coversMoving());
-  if (r.classList.contains('stillcovers') && typeof stopMotion === 'function') stopMotion();
+  if (r.classList.contains('stillcovers') && typeof stopMotion === 'function') stopMotion(document);
 }
 function toggleCovers() { if (!motionOn()) return; storeSet('ad.covers', coversMoving() ? 'off' : 'on'); applyMotion(); refreshMotionBox(); }
 function toggleMotion() { storeSet('ad.motion', motionOn() ? 'off' : 'on'); applyMotion(); refreshMotionBox(); }
@@ -2388,6 +2407,7 @@ function closeAlbum(swipedMs) {
   if (!flowOpen) document.body.classList.remove('locked'); // Cover Flow underneath keeps the page still
   if (popupOpen) { popupOpen = false; syncBack(); }
   stopMotion();
+  homeMotionPause(false);
   if (!s.classList.contains('on')) return;
   if (typeof swipedMs === 'number') {
     clearTimeout(closeTimer);
@@ -3462,7 +3482,7 @@ function show(v, quiet) { // quiet: a swipe already slid the page in, so skip th
   chatMode(v === 'chat');
   moveInk();
   syncBack();
-  if (v === 'home') heroGlow();
+  if (v === 'home') { heroGlow(); homeMotion(); }
   if (entering) {
     window.scrollTo(0, 0);
     repaintHeader();
