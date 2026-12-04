@@ -1100,3 +1100,124 @@
     background: var(--err-text); color: var(--err-bg); font-size: var(--t-sm); font-weight: 900; line-height: 1; }
   /* keyboard focus: a clear ring on anything tappable */
   [role=button]:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--plum2); outline-offset: 2px; }
+
+  /* ---------- settings page (the cog in the header) ---------- */
+  .cog { margin-left: auto; align-self: center; width: 38px; height: 38px; border-radius: 99px; border: 0; background: rgba(255,255,255,.12); color: #fff;
+    display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; flex: none; }
+  .cog .ti { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .cog:hover { background: rgba(255,255,255,.22); }
+  .cog + .avatar { margin-left: 10px; }
+  @media (prefers-reduced-motion: no-preference) { .cog .ti { transition: transform .5s cubic-bezier(.2,.8,.2,1); } .cog:active .ti { transform: rotate(90deg); } }
+  .shead { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; padding-right: 40px; }
+  .shead h2 { margin: 0; }
+  .sicon { width: 52px; height: 52px; border-radius: 50%; background: var(--plum2-bg); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
+  .sicon .ti { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .sgroup { margin-top: 4px; }
+  .setlink { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 18px; padding: 12px 14px; background: var(--band); border: 0; border-radius: var(--r-md);
+    color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .setlink .ti { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--plum-text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .setlink span { flex: 1; min-width: 0; }
+  .setlink b { display: block; font-size: var(--t-base); }
+  .setlink small { display: block; color: var(--muted); font-size: var(--t-sm); margin-top: 2px; }
+  .setlink i { font-style: normal; color: var(--muted); font-size: var(--t-2xl); }
+  .pushrow[aria-disabled="true"] { cursor: default; }
+  .pushrow[aria-disabled="true"] b { color: var(--muted); }
+  .fmtpick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .fmtpick button { background: var(--band); border: 2px solid transparent; border-radius: var(--r-md); padding: 12px 10px 8px; cursor: pointer; color: var(--ink); font: inherit;
+    display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+  .fmtpick button.on { border-color: var(--plum2); background: var(--card); box-shadow: 0 4px 14px var(--shadow); }
+  .fmtpick b { font-size: var(--t-md); text-align: center; }
+  .fmtpick button.on b { color: var(--plum-text); }
+
+  /* ---------- album formats ----------
+     .fbox: a small cover (Top 4, club picks, the settings preview) with the member's format peeking out on the right.
+     .disc: the big cover in the album popup, with the picker's format sliding out from behind it. */
+  .fbox { position: relative; display: block; width: 100%; aspect-ratio: 1; }
+  .fbox > .fart { position: absolute; left: 0; top: 7%; width: 86%; height: 86%; z-index: 1; border-radius: var(--r-sm); overflow: hidden; background: var(--band);
+    box-shadow: 2px 3px 8px rgba(0,0,0,.28); }
+  .fbox > .fart > img, .fbox > .fart > .cover { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; margin: 0; aspect-ratio: auto; }
+  .fbox > .fm { position: absolute; z-index: 0; top: 10%; right: 0; width: 80%; height: 80%; }
+  .fbox > .fm > span { position: absolute; inset: 0; }
+  .fbox.fmt-cassette > .fm { top: 24%; height: 52%; width: 84%; }
+  .fbox.fmt-cassette .reel { width: 15%; }
+  .fbox.fmt-cassette .reel.r { left: 83%; }
+  .fbox.fmt-cassette .reel.l, .fbox.fmt-cassette .win { display: none; }
+  .fslot.hasfmt { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+  .fslot.hasfmt .fcap { padding-top: 14px; }
+  .mpick .fbox { margin-bottom: 4px; }
+  .mpick .fbox .fart { border-radius: var(--r-sm); }
+  .fmtpick .fbox .fnone { font-size: var(--t-xl); }
+
+  /* vinyl: .rec (above) is the record */
+  .fbox .rec { box-shadow: 0 2px 6px rgba(0,0,0,.3), inset 0 0 0 1px #0d0b12; }
+  .fbox .rec::before { background: radial-gradient(circle at 50% 22%, rgba(255,255,255,.85) 0 7%, transparent 7.5%), var(--plum2); }
+
+  /* CD: a rainbow sheen that turns as the disc spins, a clear ring and a hole in the middle */
+  .cd { display: block; width: 100%; height: 100%; border-radius: 50%; position: relative;
+    background:
+      radial-gradient(circle, transparent 0 11%, rgba(255,255,255,.75) 11.5% 13%, rgba(190,198,210,.7) 13% 30%, rgba(255,255,255,.55) 30.5% 31.5%, transparent 32%),
+      conic-gradient(from 20deg, #dfe3ea, #f3dcff 8%, #c7ecff 16%, #e4ffd6 24%, #fff0c4 31%, #ffd6e4 38%, #dfe3ea 50%, #f1dcff 58%, #c9f1ff 66%, #e2ffd9 74%, #fff2c9 82%, #ffd9e6 90%, #dfe3ea);
+    box-shadow: 0 4px 14px rgba(0,0,0,.3), inset 0 0 0 1px rgba(0,0,0,.18); }
+  .cd::before { content: ''; position: absolute; inset: 44%; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+  .cd::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    background: conic-gradient(from 300deg, transparent 0 8%, rgba(255,255,255,.75) 12%, transparent 17% 58%, rgba(255,255,255,.55) 62%, transparent 67%); mix-blend-mode: soft-light; }
+  /* the cover sits in a jewel case: a clear hinge down the left side and a glossy front */
+  .fmt-cd > .fart::after, .disc.fmt-cd .cwrap::before { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(90deg, rgba(255,255,255,.55) 0 2.5%, rgba(0,0,0,.28) 2.5% 3.3%, rgba(255,255,255,.22) 3.3% 8%, rgba(0,0,0,.12) 8% 8.6%, transparent 8.6%),
+      linear-gradient(125deg, rgba(255,255,255,.32) 0 16%, transparent 32%);
+    box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.5); }
+
+  /* cassette: a dark shell with a label in the album's color, a window and two reels */
+  .tape { display: block; width: 100%; height: 100%; position: relative; border-radius: 7% / 11%; background: linear-gradient(180deg, #34303d, #221f2a);
+    box-shadow: 0 4px 14px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08); overflow: hidden; }
+  .tape::before { content: ''; position: absolute; left: 6%; right: 6%; top: 8%; height: 58%; border-radius: 4px;
+    background: repeating-linear-gradient(180deg, transparent 0 6px, rgba(0,0,0,.07) 6px 7px), linear-gradient(180deg, #f6f1e3 0 26%, rgb(var(--glow, 108 92 157)) 26%); }
+  .fbox .tape::before { background: linear-gradient(180deg, #f6f1e3 0 26%, var(--plum2) 26%); }
+  .tape::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 0; height: 18%; background: #18151e; clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%); }
+  .tape .win { position: absolute; left: 32%; right: 32%; top: 30%; height: 22%; border-radius: 4px; background: rgba(20,17,26,.85); z-index: 1; }
+  .tape .reel { position: absolute; top: 41%; width: 17%; aspect-ratio: 1; margin: 0; transform: translate(-50%, -50%); border-radius: 50%; z-index: 2;
+    background: radial-gradient(circle, #222 0 14%, #f3f1f8 15% 36%, transparent 37%), repeating-conic-gradient(#f3f1f8 0 9deg, transparent 9deg 60deg), #3a2a24;
+    box-shadow: 0 0 0 3px #5a3f33, 0 0 0 4px rgba(0,0,0,.4); }
+  .tape .reel.l { left: 28%; }
+  .tape .reel.r { left: 72%; }
+
+  /* the popup: the cover sits in .cwrap, and what's behind it depends on the format */
+  .cwrap { position: relative; z-index: 1; display: block; border-radius: var(--r-md); overflow: hidden; box-shadow: 0 6px 18px var(--lift);
+    transform: perspective(600px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  .cwrap.tilting { transition: transform .08s linear; }
+  .disc .cwrap .cover { box-shadow: none; border-radius: 0; }
+  .disc .vinyl > span { position: absolute; inset: 0; }
+  .disc.fmt-cassette .vinyl { top: 20%; left: 0; width: 100%; height: 60%; }
+  .disc.fmt-cassette .reel.r { left: 80%; }
+  .disc.fmt-cassette .vinyl::after, .disc.fmt-cd .vinyl::after { display: none; }
+  /* a soft shine that follows your finger while the cover tilts */
+  .cwrap::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .3s ease;
+    background: radial-gradient(circle at var(--sx, 50%) 30%, rgba(255,255,255,.35), transparent 60%); }
+  .cwrap.tilting::after { opacity: 1; }
+
+  @keyframes kenburns { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.13) translate(-3%, 2%); } }
+  @keyframes sheen { 0%, 78% { transform: translateX(-130%) skewX(-18deg); } 100% { transform: translateX(160%) skewX(-18deg); } }
+  @keyframes glowPulse { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+  @keyframes tapeOut { from { transform: translateX(0); } }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* the cover comes in on its wrapper now, so the image itself is free to drift */
+    .scrim.on .disc .cover { animation: none; }
+    .scrim.on .disc .cwrap { animation: coverIn .5s cubic-bezier(.2,.9,.3,1.15) .08s backwards; }
+    .scrim.on .disc.fmt-cassette .vinyl { animation: tapeOut .8s cubic-bezier(.2,.8,.2,1) .28s backwards; }
+    /* moving covers (Settings > Motion) */
+    html:not(.stillcovers) .disc .cwrap .cover { animation: kenburns 14s ease-in-out .6s infinite alternate; }
+    html:not(.stillcovers) .modal.album.glowing::before { animation: glowPulse 5s ease-in-out infinite; }
+    html:not(.stillcovers) .disc .cd { animation: spin 3.2s linear infinite; }
+    html:not(.stillcovers) .tape .reel { animation: spin 2.4s linear infinite; }
+    html:not(.stillcovers) .fbox .rec { animation: spin 7s linear infinite; }
+    html:not(.stillcovers) .fbox .cd { animation: spin 9s linear infinite; }
+    html:not(.stillcovers) .fbox .reel { animation: spin 4s linear infinite; }
+    html:not(.stillcovers) .fbox > .fm { transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+    html:not(.stillcovers) .fslot:hover .fbox > .fm, html:not(.stillcovers) .mpick:hover .fbox > .fm, html:not(.stillcovers) .fmtpick button.on .fbox > .fm { transform: translateX(10%); }
+  }
+  /* still covers: nothing behind or on the covers moves (the rest of the app still animates) */
+  html.stillcovers .rec, html.stillcovers .cd, html.stillcovers .reel, html.stillcovers .hart .amb, html.stillcovers .hart::before { animation: none !important; }
+  html.stillcovers .cwrap { transform: none !important; }
+  /* Settings > Motion > Animations off: the whole app keeps still, like the phone's Reduce Motion */
+  html.nomotion *, html.nomotion *::before, html.nomotion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
