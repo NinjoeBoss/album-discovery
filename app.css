@@ -1194,6 +1194,11 @@
   .cwrap::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .3s ease;
     background: radial-gradient(circle at var(--sx, 50%) 30%, rgba(255,255,255,.35), transparent 60%); }
   .cwrap.tilting::after { opacity: 1; }
+  /* Apple Music motion art: sits over the still cover and fades in once it's playing */
+  .cwrap .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none;
+    background: transparent; transition: opacity .7s ease; }
+  .cwrap.moving .mov { opacity: 1; }
+  html.stillcovers .cwrap .mov { display: none; }
 
   @keyframes kenburns { from { transform: scale(1.02) translate(0, 0); } to { transform: scale(1.13) translate(-3%, 2%); } }
   @keyframes sheen { 0%, 78% { transform: translateX(-130%) skewX(-18deg); } 100% { transform: translateX(160%) skewX(-18deg); } }
@@ -1209,6 +1214,8 @@
     .scrim.on .disc.fmt-cassette .vinyl { animation: tapeOut .8s cubic-bezier(.2,.8,.2,1) .28s backwards; }
     /* moving covers (Settings > Motion) */
     html:not(.stillcovers) .disc .cwrap .cover { animation: kenburns 14s ease-in-out .6s infinite alternate; }
+    /* with motion art the clip is the movement; drifting first would make it jump when the clip fades in */
+    html:not(.stillcovers) .disc .cwrap.hasmov .cover { animation: none; }
     html:not(.stillcovers) .modal.album.glowing::before { animation: glowPulse 5s ease-in-out infinite; }
     html:not(.stillcovers) .disc .cd { animation: spin 3.2s linear infinite; }
     html:not(.stillcovers) .tape .reel { animation: reelSpin 2.4s linear infinite; }
