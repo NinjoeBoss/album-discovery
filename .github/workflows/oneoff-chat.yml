@@ -1,0 +1,18 @@
+name: One-off chat announcement
+on:
+  push:
+    branches: [chat-announcement]
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          db_url=$(bash .github/scripts/supabase_db_url.sh)
+          echo "::add-mask::$db_url"
+          psql "$db_url" -v ON_ERROR_STOP=1 -f .github/oneoff/chat-announcement.sql
