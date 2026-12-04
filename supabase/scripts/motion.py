@@ -354,7 +354,8 @@ def test(url):
     entry = apple.album(m.group(1), m.group(2))
     clip = entry and square_m3u8(entry)
     if not clip:
-        sys.exit(f"No square motion art found for {url}")
+        print(f"No square motion art found for {url}")
+        return
     print(entry["attributes"]["name"], "by", entry["attributes"]["artistName"])
     tall = tall_m3u8(entry)
     slug = re.sub(r"[^a-z0-9]+", "-", entry["attributes"]["name"].lower()).strip("-")[:30]
