@@ -13,8 +13,8 @@ Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be rea
   python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
 
 Our own tall art: every album gets a tall (3:4) version of its cover, so the album popup looks the same for every album,
-not only the ones Apple made a tall motion cut for. The cover sits at the bottom at its normal size and the space above
-it continues the cover's top edge, soft and out of focus (tall_filter). Albums with a square clip but no usable tall cut
+not only the ones Apple made a tall motion cut for. The cover sits at the bottom at its normal size under a solid band
+in the color of its top edge, which the art fades into (tall_filter). Albums with a square clip but no usable tall cut
 get the same treatment frame by frame, so the band above moves with the clip.
 
 Needs DB_URL, SUPABASE_URL and SUPABASE_KEY (service key) except with --test. Needs ffmpeg.
@@ -182,19 +182,17 @@ def tall_ok(square_mp4, tall_mp4):
 
 def tall_filter(w=SIZE):
     """ffmpeg filter that turns square art (a cover, or every frame of a clip) into w x 4w/3: the art at the bottom at
-    its usual size, and a band above it that carries on the art's top edge.
-    Right at the seam the band is the art's top edge mirrored and slightly soft, so the art keeps going with no line
-    (a mirror matches the edge exactly). Within the bottom 12% of the band that dissolves into a wash: the top few rows
-    of the art smoothed sideways and stretched up, heavily blurred. Plain tops (most covers) carry on seamlessly;
-    busy ones turn into a soft wash of their own colors. A touch of grain so it doesn't look plastic."""
-    b = w // 3
-    k = "255*clip((H-Y)/(H*0.12)\\,0\\,1)"
-    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=3[art][s][r];"
-            f"[r]crop={w}:{b}:0:0,vflip,gblur=sigma={w / 190:.2f}[near];"
-            f"[s]crop={w}:{w // 30}:0:0,gblur=sigma={w / 34:.2f}:sigmaV=0.01,scale={w}:{b}:flags=bilinear,"
-            f"gblur=sigma={w / 100:.2f},split=2[far][k];"
+    its usual size, and a solid band above it in the color of the art's top edge (its average). No blur: the art's top
+    6% fades into that color, the way the bottom of the popup art fades into the page. Plain tops carry on with no line
+    at all; busy ones sit under a clean band of their own color. (Dec 4: a blurred continuation of the top edge was
+    tried first and looked smeared on busy covers.)"""
+    b, f, h = w // 3, int(w * 0.06), w + w // 3
+    k = f"255*clip(({b + f}-Y)/{f}\\,0\\,1)"
+    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=2[art][s];"
+            f"[s]crop={w}:{w // 30}:0:0,scale=1:1:flags=area,scale={w}:{h},format=gbrp,split=3[c1][c2][k];"
+            f"[c1]crop={w}:{b}:0:0[band];[band][art]vstack[base];"
             f"[k]geq=r='{k}':g='{k}':b='{k}'[m];"
-            f"[near][far][m]maskedmerge,noise=alls=3[band];[band][art]vstack,format=yuv420p")
+            f"[base][c2][m]maskedmerge,format=yuv420p")
 
 
 def big_cover(url):
