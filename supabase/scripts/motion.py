@@ -123,6 +123,43 @@ def encode(variant_url, out):
     return os.path.getsize(out)
 
 
+def first_frame(path, width=160):
+    """The clip's first frame as a grayscale array (Apple's first frame matches the cover)."""
+    import numpy as np
+    out = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-frames:v", "1", "-vf", f"scale={width}:-2",
+                          "-f", "rawvideo", "-pix_fmt", "gray", "pipe:"], check=True, capture_output=True, timeout=120).stdout
+    return np.frombuffer(out, dtype=np.uint8).reshape(-1, width).astype(np.float32)
+
+
+def tall_zoom(square_mp4, tall_mp4):
+    """How much bigger the art is in Apple's tall cut than in the square one: (zoom, match score 0..1).
+    About 1.0 = the tall cut shows the square art at the same size with more above or below it (it looks like the
+    cover, just taller). 1.33 or more = Apple cut the tall one out of the middle of the art, so the art looks zoomed in."""
+    import numpy as np
+    from PIL import Image
+    sq, tl = first_frame(square_mp4), first_frame(tall_mp4)
+    W, H = tl.shape[1], tl.shape[0]
+
+    def ncc(a, b):
+        a = a - a.mean(); b = b - b.mean()
+        d = np.sqrt((a * a).sum() * (b * b).sum())
+        return float((a * b).sum() / d) if d else 0.0
+
+    best = (0.0, 1.0)
+    for z in np.arange(1.0, 1.81, 0.05):
+        n = int(round(W * z))
+        big = np.asarray(Image.fromarray(sq).resize((n, n), Image.BILINEAR), dtype=np.float32)
+        for x in range(0, n - W + 1, 2):
+            col = big[:, x:x + W]
+            if n <= H:      # the square art fits inside the tall frame: slide it up and down
+                for y in range(0, H - n + 1, 2):
+                    best = max(best, (ncc(col, tl[y:y + n]), float(z)))
+            else:           # the tall frame is a window into the (zoomed) art
+                for y in range(0, n - H + 1, 2):
+                    best = max(best, (ncc(col[y:y + H], tl), float(z)))
+    return round(best[1], 2), round(best[0], 2)
+
+
 def ids_for(row):
     """(country, album id) pairs to try: the exact edition tapped when adding, then the saved Apple link."""
     out, country = [], "us"
@@ -180,15 +217,25 @@ def test(url):
         sys.exit(f"No square motion art found for {url}")
     print(entry["attributes"]["name"], "by", entry["attributes"]["artistName"])
     tall = tall_m3u8(entry)
-    for name, m in (("motion-test.mp4", clip), ("motion-test-tall.mp4", tall)):
+    slug = re.sub(r"[^a-z0-9]+", "-", entry["attributes"]["name"].lower()).strip("-")[:30]
+    paths = {}
+    for name, m in ((f"motion-test-{slug}.mp4", clip), (f"motion-test-{slug}-tall.mp4", tall)):
         if not m:
             print(f"No tall motion art for {url}")
             continue
         out = os.path.join(tempfile.gettempdir(), name)
+        paths[name] = out
         size = encode(best_variant(m), out)
         print(f"Saved {out}: {size / 1e6:.1f} MB")
         print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
                              capture_output=True, text=True).stdout)
+    if len(paths) == 2:
+        sq_path, tl_path = paths.values()
+        print("tall zoom, match:", tall_zoom(sq_path, tl_path))
+        # first frames side by side, for a look
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", sq_path, "-i", tl_path, "-filter_complex",
+                        "[0:v]trim=end_frame=1,scale=480:-2,pad=480:640:0:(oh-ih)/2[a];[1:v]trim=end_frame=1,scale=480:-2[b];[a][b]hstack",
+                        "-frames:v", "1", os.path.join(tempfile.gettempdir(), f"motion-test-{slug}.png")], check=True)
 
 
 def run(all_again):
@@ -246,6 +293,10 @@ def run(all_again):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--all", action="store_true")
-    ap.add_argument("--test")
+    ap.add_argument("--test", nargs="+")
     a = ap.parse_args()
-    test(a.test) if a.test else run(a.all)
+    if a.test:
+        for u in a.test:
+            test(u)
+    else:
+        run(a.all)
