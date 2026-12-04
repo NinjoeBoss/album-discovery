@@ -44,10 +44,26 @@ jobs:
             https://music.apple.com/us/album/spooky/311187779 https://music.apple.com/us/album/the-mollusk/300959969
       - name: Test our own tall covers (real club covers)
         run: |
-          python supabase/scripts/motion.py --tall-test "search:Odelay Beck" "search:Moon Safari Air" "search:Swimming Mac Miller" \
-            "search:Midnight Marauders A Tribe Called Quest" "search:Talkie Walkie Air" "search:Innervisions Stevie Wonder" \
+          python supabase/scripts/motion.py --tall-test "search:Odelay Beck" "search:Moon Safari Air" "search:Mac Miller Swimming" \
+            "search:Midnight Marauders Tribe" "search:Talkie Walkie Air" "search:Innervisions Stevie Wonder" \
             "search:Continuum John Mayer" "search:folklore Taylor Swift" "search:Glow On Turnstile" "search:Let's Start Here Lil Yachty" \
             "search:Spooky Lush" "search:The Mollusk Ween" "search:Rat Wars HEALTH" "search:Portable Sounds TobyMac"
+      - name: Preview sheet in the log (base64 JPEG between the markers)
+        run: |
+          for f in /tmp/motion-test-*-ours.mp4; do ffmpeg -loglevel error -y -ss 2 -i "$f" -frames:v 1 "${f%.mp4}-frame.jpg"; done
+          python - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          fs = sorted(glob.glob("/tmp/tall-test-*.jpg")) + sorted(glob.glob("/tmp/motion-test-*-ours-frame.jpg"))
+          cols, w, h = 6, 240, 320
+          rows = (len(fs) + cols - 1) // cols
+          sheet = Image.new("RGB", (cols * (w + 6), rows * (h + 6)), "white")
+          for i, f in enumerate(fs):
+              print(i, f)
+              sheet.paste(Image.open(f).convert("RGB").resize((w, h)), ((i % cols) * (w + 6), (i // cols) * (h + 6)))
+          b = io.BytesIO(); sheet.save(b, "JPEG", quality=80)
+          print("SHEET-BEGIN"); print(base64.b64encode(b.getvalue()).decode()); print("SHEET-END")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: motion-test
