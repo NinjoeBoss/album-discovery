@@ -14,6 +14,7 @@
     --on-bar-dim: #c4bdd9; --medal-gold-edge: #f1d35a; --medal-bronze-edge: #e7b88f;
     --dark-love: #f46a9b; --dark-score: #ffd76a; --dark-live: #8ff0c4;
     --scrim: rgba(30,27,46,.6); --lift: rgba(30,27,46,.26);
+    --hglow: 108 92 157; /* header glow; album colors change it */
   }
   /* dark mode: same purple look, dimmed. The header bar stays the same deep plum in both. */
   html[data-theme="dark"] {
@@ -26,6 +27,7 @@
     --shadow: rgba(0,0,0,.45);
     --scrim: rgba(8,7,12,.7); --lift: rgba(0,0,0,.5);
   }
+  /* album colors (app.js buildAlbumTheme) add html.albumtheme plus a <style id=albumTheme> that overrides the purples above */
   html.theming, html.theming * { transition: background-color .3s ease, color .3s ease, border-color .3s ease !important; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Roboto, Arial, sans-serif; background: var(--canvas); color: var(--ink); }
@@ -44,7 +46,7 @@
   header::before, header::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
   header::before {
     background:
-      radial-gradient(110% 150% at 0% 0%, rgba(108,92,157,.40), transparent 58%),
+      radial-gradient(110% 150% at 0% 0%, rgb(var(--hglow) / .40), transparent 58%),
       radial-gradient(60% 130% at 100% 0%, rgba(217,154,9,.12), transparent 62%),
       linear-gradient(180deg, transparent 60%, rgba(0,0,0,.22));
     box-shadow: inset 0 -1px 0 rgba(255,255,255,.07);
