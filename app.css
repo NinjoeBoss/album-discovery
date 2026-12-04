@@ -1242,7 +1242,11 @@
     max-width: 620px; margin: 0 auto; padding: 0 var(--gut) var(--gut); border-radius: 0; min-height: 100vh; min-height: 100dvh; box-shadow: none;
     background: linear-gradient(180deg, var(--abg) 0, var(--abg) min(100vw, 620px), var(--card) calc(min(100vw, 620px) + 420px)); transition: background .6s ease; }
   .scrim.albumview .modal::before { display: none; }
-  .aart { position: relative; display: block; margin: 0 calc(var(--gut) * -1); aspect-ratio: 1; overflow: hidden; background: rgb(var(--glow)); isolation: isolate; }
+  .aart { position: relative; display: block; margin: 0 calc(var(--gut) * -1); padding-top: calc(env(safe-area-inset-top) + 40px); overflow: hidden; background: rgb(var(--glow)); isolation: isolate; }
+  /* the band above the cover: the same art, blurred, so the top of the screen still belongs to the album */
+  .aart::before { content: ''; position: absolute; inset: -60px; z-index: 0; background: var(--art, none) center 20% / cover no-repeat; filter: blur(34px) saturate(1.25); transform: translateZ(0); }
+  .aart .asq { position: relative; z-index: 1; aspect-ratio: 1; overflow: hidden;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14%); mask-image: linear-gradient(180deg, transparent 0, #000 14%); }
   .aart .cover { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 0; box-shadow: none; margin: 0; max-width: none; }
   .aart .mov { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; background: transparent; transition: opacity .7s ease; }
   .aart.moving .mov { opacity: 1; }
