@@ -31,6 +31,7 @@ BUCKET = "motion"
 SIZE = 960            # pixels across; the popup cover is at most ~380 points wide, so this is sharp at 2.5x
 RECHECK_DAYS = 7      # labels add motion art after release, so "none" is asked again weekly
 MAX_PER_RUN = 40
+MAX_TALL_ZOOM = 1.1   # Apple's tall cut is used only when it shows the art at the same size as the square one
 
 
 class Apple:
@@ -160,6 +161,17 @@ def tall_zoom(square_mp4, tall_mp4):
     return round(best[1], 2), round(best[0], 2)
 
 
+def tall_ok(square_mp4, tall_mp4):
+    """(use it?, reason). Some tall cuts are just the middle of the art blown up (Spooky: 1.8x), which looks zoomed in;
+    those albums keep the square clip so every album's art shows at the same size."""
+    z, m = tall_zoom(square_mp4, tall_mp4)
+    if m < 0.5:
+        return False, f"doesn't match the square clip (match {m})"
+    if z > MAX_TALL_ZOOM:
+        return False, f"zooms in {z}x"
+    return True, f"same size as the square clip (zoom {z}, match {m})"
+
+
 def ids_for(row):
     """(country, album id) pairs to try: the exact edition tapped when adding, then the saved Apple link."""
     out, country = [], "us"
@@ -230,12 +242,8 @@ def test(url):
         print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
                              capture_output=True, text=True).stdout)
     if len(paths) == 2:
-        sq_path, tl_path = paths.values()
-        print("tall zoom, match:", tall_zoom(sq_path, tl_path))
-        # first frames side by side, for a look
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", sq_path, "-i", tl_path, "-filter_complex",
-                        "[0:v]trim=end_frame=1,scale=480:-2,pad=480:640:0:(oh-ih)/2[a];[1:v]trim=end_frame=1,scale=480:-2[b];[a][b]hstack",
-                        "-frames:v", "1", os.path.join(tempfile.gettempdir(), f"motion-test-{slug}.png")], check=True)
+        ok, why = tall_ok(*paths.values())
+        print("tall cut", "used:" if ok else "not used:", why)
 
 
 def run(all_again):
@@ -268,10 +276,14 @@ def run(all_again):
                         motion = store.put(f"{row['id']}-{aid}.mp4", out)
                         print(f"   saved {size / 1e6:.1f} MB")
                         if tall:
-                            out = os.path.join(d, "tall.mp4")
+                            sq_out, out = os.path.join(d, "clip.mp4"), os.path.join(d, "tall.mp4")
                             size = encode(best_variant(tall), out)
-                            motion_tall = store.put(f"{row['id']}-{aid}-tall.mp4", out)
-                            print(f"   saved tall {size / 1e6:.1f} MB")
+                            ok, why = tall_ok(sq_out, out)
+                            if ok:
+                                motion_tall = store.put(f"{row['id']}-{aid}-tall.mp4", out)
+                                print(f"   saved tall {size / 1e6:.1f} MB ({why})")
+                            else:
+                                print(f"   tall cut not used: {why}")
                         else:
                             print("   no tall cut")
                     found += 1
