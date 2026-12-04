@@ -181,17 +181,18 @@ def tall_ok(square_mp4, tall_mp4):
 
 
 def tall_filter(w=SIZE):
-    """ffmpeg filter that turns square art (a cover or every frame of a clip) into w x 4w/3: the art at the bottom at its
-    usual size, and above it a band that carries on the art's top edge. The band is the top few rows of the art,
-    smoothed sideways and stretched up: right at the seam it's nearly sharp so the edge just keeps going, and it
-    softens further up (a mask mixes a lightly and a heavily blurred version). Flat or plain tops (most covers)
-    continue seamlessly; busy ones become a soft wash of their colors. A touch of grain so it doesn't look plastic."""
+    """ffmpeg filter that turns square art (a cover, or every frame of a clip) into w x 4w/3: the art at the bottom at
+    its usual size, and a band above it that carries on the art's top edge.
+    Right at the seam the band is the art's top edge mirrored and slightly soft, so the art keeps going with no line
+    (a mirror matches the edge exactly). Within the bottom 12% of the band that dissolves into a wash: the top few rows
+    of the art smoothed sideways and stretched up, heavily blurred. Plain tops (most covers) carry on seamlessly;
+    busy ones turn into a soft wash of their own colors. A touch of grain so it doesn't look plastic."""
     b = w // 3
-    k = "255*pow(1-Y/H\\,0.3)"
-    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=2[art][s];"
-            f"[s]crop={w}:{w // 30}:0:0,split=2[s1][s2];"
-            f"[s1]gblur=sigma={w / 320:.2f}:sigmaV=0.01,scale={w}:{b}:flags=bilinear,gblur=sigma=1.5[near];"
-            f"[s2]gblur=sigma={w / 40:.2f}:sigmaV=0.01,scale={w}:{b}:flags=bilinear,split=2[far][k];"
+    k = "255*clip((H-Y)/(H*0.12)\\,0\\,1)"
+    return (f"scale={w}:{w}:flags=lanczos,format=gbrp,split=3[art][s][r];"
+            f"[r]crop={w}:{b}:0:0,vflip,gblur=sigma={w / 190:.2f}[near];"
+            f"[s]crop={w}:{w // 30}:0:0,gblur=sigma={w / 34:.2f}:sigmaV=0.01,scale={w}:{b}:flags=bilinear,"
+            f"gblur=sigma={w / 100:.2f},split=2[far][k];"
             f"[k]geq=r='{k}':g='{k}':b='{k}'[m];"
             f"[near][far][m]maskedmerge,noise=alls=3[band];[band][art]vstack,format=yuv420p")
 
