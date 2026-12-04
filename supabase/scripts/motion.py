@@ -108,7 +108,7 @@ def encode(variant_url, out):
     """Download the clip and make a small, silent, web friendly loop (Fetcher copies the stream as is)."""
     cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", variant_url, "-an",
            "-vf", f"scale='min({SIZE},iw)':-2:flags=lanczos,format=yuv420p",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "3M", "-bufsize", "6M",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "1800k", "-bufsize", "3600k",
            "-profile:v", "high", "-movflags", "+faststart", out]
     subprocess.run(cmd, check=True, timeout=600)
     return os.path.getsize(out)
