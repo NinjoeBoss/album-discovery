@@ -2,7 +2,7 @@
 
 Adapted from bunnykek's Fetcher (https://github.com/bunnykek/Fetcher, "Apple Music Animated Artwork
 Fetcher"): the same web player token trick, the same catalog request with extend=editorialVideo and the
-same pick of the square clip. What's different: no questions asked (it picks the variant itself), it
+same pick of the square clip (and, for the album popup, the tall one). What's different: no questions asked (it picks the variant itself), it
 re-encodes to a small H.264 MP4 that every phone can play, and it saves to Supabase instead of a folder.
 
 Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be reached from elsewhere.
@@ -77,13 +77,22 @@ class Apple:
         raise RuntimeError(f"Apple kept refusing {url} ({r.status_code})")
 
 
-def square_m3u8(entry):
-    """Fetcher's get_m3u8(..., 'square'): the 1:1 clip, under either of Apple's two names."""
+def clip_m3u8(entry, keys):
     ev = (entry.get("attributes") or {}).get("editorialVideo") or {}
-    for k in ("motionDetailSquare", "motionSquareVideo1x1"):
-        if ev.get(k, {}).get("video"):
+    for k in keys:
+        if (ev.get(k) or {}).get("video"):
             return ev[k]["video"]
     return None
+
+
+def square_m3u8(entry):
+    """Fetcher's get_m3u8(..., 'square'): the 1:1 clip, under either of Apple's two names."""
+    return clip_m3u8(entry, ("motionDetailSquare", "motionSquareVideo1x1"))
+
+
+def tall_m3u8(entry):
+    """Fetcher's 'tall' choice: the taller cut Apple Music's album page plays at the top of the screen."""
+    return clip_m3u8(entry, ("motionDetailTall", "motionTallVideo3x4"))
 
 
 def best_variant(master_url):
@@ -128,15 +137,15 @@ def ids_for(row):
 
 
 def find_clip(apple, row):
-    """(clip m3u8, album id) or (None, None) when Apple has no motion art for any edition we know."""
+    """(square m3u8, tall m3u8 or None, album id), or (None, None, None) when Apple has no motion art for any edition we know."""
     for country, aid in ids_for(row):
         entry = apple.album(country, aid)
         time.sleep(3)   # Apple allows ~20 catalog requests a minute
         if entry:
             url = square_m3u8(entry)
             if url:
-                return url, aid
-    return None, None
+                return url, tall_m3u8(entry), aid
+    return None, None, None
 
 
 class Storage:
@@ -170,11 +179,16 @@ def test(url):
     if not clip:
         sys.exit(f"No square motion art found for {url}")
     print(entry["attributes"]["name"], "by", entry["attributes"]["artistName"])
-    out = os.path.join(tempfile.gettempdir(), "motion-test.mp4")
-    size = encode(best_variant(clip), out)
-    print(f"Saved {out}: {size / 1e6:.1f} MB")
-    print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
-                         capture_output=True, text=True).stdout)
+    tall = tall_m3u8(entry)
+    for name, m in (("motion-test.mp4", clip), ("motion-test-tall.mp4", tall)):
+        if not m:
+            print(f"No tall motion art for {url}")
+            continue
+        out = os.path.join(tempfile.gettempdir(), name)
+        size = encode(best_variant(m), out)
+        print(f"Saved {out}: {size / 1e6:.1f} MB")
+        print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
+                             capture_output=True, text=True).stdout)
 
 
 def run(all_again):
@@ -188,7 +202,8 @@ def run(all_again):
         rows = db.execute(f"""
             select id, album, artist, apple, apple_id from club.albums
              where album is not null
-               and (%s or motion is null or (motion = '' and motion_checked < now() - interval '{RECHECK_DAYS} days'))
+               and (%s or motion is null or (motion = '' and motion_checked < now() - interval '{RECHECK_DAYS} days')
+                    or (motion <> '' and motion_tall is null))
              order by motion_checked nulls first, id desc limit {MAX_PER_RUN}""", (all_again,)).fetchall()
         print(f"{len(rows)} album(s) to check")
         for row in rows:
@@ -197,22 +212,29 @@ def run(all_again):
                 print("   no Apple Music link yet; next run")
                 continue
             try:
-                clip, aid = find_clip(apple, row)
-                motion = ""
+                clip, tall, aid = find_clip(apple, row)
+                motion = motion_tall = ""
                 if clip:
                     with tempfile.TemporaryDirectory() as d:
                         out = os.path.join(d, "clip.mp4")
                         size = encode(best_variant(clip), out)
                         motion = store.put(f"{row['id']}-{aid}.mp4", out)
                         print(f"   saved {size / 1e6:.1f} MB")
+                        if tall:
+                            out = os.path.join(d, "tall.mp4")
+                            size = encode(best_variant(tall), out)
+                            motion_tall = store.put(f"{row['id']}-{aid}-tall.mp4", out)
+                            print(f"   saved tall {size / 1e6:.1f} MB")
+                        else:
+                            print("   no tall cut")
                     found += 1
                 else:
                     print("   Apple has no motion art for this one")
                     none += 1
                 # Only if the album wasn't changed while we worked on it.
-                db.execute("""update club.albums set motion = %s, motion_checked = now()
+                db.execute("""update club.albums set motion = %s, motion_tall = %s, motion_checked = now()
                                where id = %s and album is not distinct from %s and artist is not distinct from %s""",
-                           (motion, row["id"], row["album"], row["artist"]))
+                           (motion, motion_tall, row["id"], row["album"], row["artist"]))
             except Exception as e:    # one bad album shouldn't stop the rest; it's tried again next run
                 failed += 1
                 print(f"   ::warning::{row['album']}: {e}")

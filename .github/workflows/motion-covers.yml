@@ -43,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: motion-test
-          path: /tmp/motion-test.mp4
+          path: /tmp/motion-test*.mp4
           retention-days: 7
 
   fetch:
