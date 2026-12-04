@@ -313,6 +313,17 @@ Deno.test("top 4 favorites: only rated club albums, order, checks, shown to ever
   assertEquals((await call("getData")).favorites.Jonathan.map((x: any) => x.album), [four[1].album]);
 });
 
+Deno.test("album format: vinyl by default, saved to the account, shown to everyone", async () => {
+  assertEquals((await call("getData")).formats.Jonathan, "vinyl");
+  assertEquals(await call("setFormat", ["cassette"]), "cassette");
+  const seen = await call("getData", [], LUKE);
+  assertEquals(seen.formats.Jonathan, "cassette");
+  assertEquals(seen.formats.Luke, "vinyl");
+  await assertRejects(() => call("setFormat", ["8track"]), Error, "Pick vinyl, CD or cassette");
+  assertEquals(await call("setFormat", ["cd"]), "cd");
+  assertEquals((await call("getData")).formats.Jonathan, "cd");
+});
+
 Deno.test("songLinks, avatars, platform", async () => {
   const d = await call("getData");
   const added = d.albums[0];

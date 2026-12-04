@@ -96,7 +96,7 @@ function applyTheme(animate) {
   var av = document.getElementById('avatar'); if (rateState.member) av.style.background = color(rateState.member);
   if (view) show(view);
   var sc = document.getElementById('scrim');
-  if (sc.classList.contains('on') && document.querySelector('#modal .phead')) { var y = sc.scrollTop; if (memberOpen) openMember(memberOpen); else openProfile(); sc.scrollTop = y; }
+  if (sc.classList.contains('on') && document.querySelector('#modal .phead, #modal .shead')) { var y = sc.scrollTop; if (memberOpen) openMember(memberOpen); else if (document.querySelector('#modal .shead')) openSettings(); else openProfile(); sc.scrollTop = y; }
 }
 function setTheme(t) { storeSet('ad.theme', t); applyTheme(true); refreshThemeSeg(); }
 function themeSeg() {
@@ -283,7 +283,7 @@ function openThemePick() {
   openScrim();
   if (was) sc.scrollTop = y;
 }
-function themePickDone() { themePick = { query: '', results: null, busy: false, err: '' }; openProfile(); }
+function themePickDone() { themePick = { query: '', results: null, busy: false, err: '' }; openSettings(); }
 function themeSearch() {
   var q = ((document.getElementById('themeQ') || {}).value || '').trim();
   themePick.query = q; themePick.err = '';
@@ -495,7 +495,7 @@ function setPlatform(p) {
   savePlatform(p);
   if (view) show(view);
   var sc = document.getElementById('scrim'), y = sc.scrollTop;
-  openProfile(); sc.scrollTop = y;
+  openSettings(); sc.scrollTop = y;
 }
 
 /* ---------- phone notifications ---------- */
@@ -785,11 +785,13 @@ function prep(data) {
   if (!seasonPicked || (!isAll() && seasonNames().indexOf(seasonSel) < 0)) seasonSel = D.currentSeason;
   D.me = D.me || { email: '', name: '' };
   if (themePending !== undefined) D.me.theme = themePending; // this phone's newer choice wins over a load that started before it
+  if (formatPending && D.me.name) { D.formats = D.formats || {}; D.formats[D.me.name] = formatPending; }
   rateState.member = D.members.indexOf(D.me.name) >= 0 ? D.me.name : null;
   buildRanks();
   renderSeasonSelect();
   var av = document.getElementById('avatar');
   av.style.display = 'flex';
+  document.getElementById('cog').style.display = 'flex';
   av.className = 'avatar' + (rateState.member ? '' : ' guest');
   av.style.background = rateState.member ? color(rateState.member) : '';
   var pic = rateState.member && AVATARS[rateState.member];
@@ -1887,7 +1889,7 @@ function openAlbum(row) {
   var medal = r && r <= 3 ? ' · ' + ['Gold', 'Silver', 'Bronze'][r - 1] : '';
   var hid = veiled(a);
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
-    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero"><div class="disc"><div class="vinyl"><div class="rec"></div></div>' + img(a, 'cover') + '</div>' +
+    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero">' + discFor(a) +
     '<div class="mhead"><div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div><h2>' + albumLink(a) + '</h2><div class="by">by ' + artistLink(a) + (a.year ? ' · ' + esc(a.year) : '') + '</div>' + (a.genre ? '<div class="gtag">' + esc(a.genre) + '</div>' : '') + '</div>' +
     '<div class="mbody"><div class="tiles"><div class="tile" style="background:' + color(a.pickedBy) + '"><b>' + (a.shared ? 'Shared by' : 'Picked by') + '</b><span class="who2">' + face(a.pickedBy, 'mini') + esc(a.pickedBy) + '</span></div>' +
     '<div class="tile"><b>Group avg</b><span>' + (a.avg == null ? 'Not rated yet' : hid ? 'Hidden until you rate' : cnt(a.avg) + ' <span class="stars">' + stars(a.avg) + '</span>') + '</span></div>' +
@@ -1924,6 +1926,7 @@ function openAlbum(row) {
   document.getElementById('modal').innerHTML = h;
   openScrim(true);
   albumGlow(a);
+  coverTilt();
   runCounts(document.getElementById('modal'));
   loadSongLinks(a);
 }
@@ -2008,15 +2011,133 @@ function openProfile() {
   }).join('') + '</ul>' + (owed.length > 8 ? '<div class="mt6 t2">Plus ' + (owed.length - 8) + ' more on the Rate page.</div>' : '')
     : '<div><b>You\'re all caught up.</b></div>';
 
-  h += '<div class="ml0 section-title">Listen on</div>' + platformSeg();
-  h += '<div class="ml0 section-title">Notifications</div><div id="pushBox">' + pushBox() + '</div>';
-  h += '<div class="ml0 section-title">Scores before I rate</div>' + veilSeg();
-  h += '<div class="ml0 section-title">Appearance</div>' + themeSeg();
-  h += '<div class="ml0 section-title">Album colors</div>' + albumThemeBox();
-  h += '<div class="mt18 actions"><button class="btn ghost" onclick="signOut()">Sign out</button></div>';
+  h += '<button class="setlink" onclick="openSettings()">' + COG + '<span><b>Settings</b><small>Album format, motion, colors, notifications and more</small></span><i>›</i></button>';
   document.getElementById('modal').innerHTML = h;
   openScrim();
-  pushCheck();
+}
+
+/* ---------- settings ----------
+ * Everything you can change lives on one page behind the cog in the header. */
+var COG = '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+function openSettings() {
+  memberOpen = null;
+  var m = rateState.member;
+  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
+    '<div class="shead"><span class="sicon">' + COG + '</span><div><h2>Settings</h2><div class="t2">' + (m ? 'Signed in as ' + esc(m) : 'Not signed in as a member') + '</div></div></div>';
+  if (m) {
+    h += '<div class="sgroup"><div class="ml0 section-title">Album format</div>' + formatBox() + '</div>';
+  }
+  h += '<div class="sgroup"><div class="ml0 section-title">Motion</div>' + motionBox() + '</div>';
+  h += '<div class="sgroup"><div class="ml0 section-title">Appearance</div>' + themeSeg() + '</div>';
+  if (m) {
+    h += '<div class="sgroup"><div class="ml0 section-title">Album colors</div>' + albumThemeBox() + '</div>';
+    h += '<div class="sgroup"><div class="ml0 section-title">Listen on</div>' + platformSeg() + '</div>';
+    h += '<div class="sgroup"><div class="ml0 section-title">Scores before I rate</div>' + veilSeg() + '</div>';
+    h += '<div class="sgroup"><div class="ml0 section-title">Notifications</div><div id="pushBox">' + pushBox() + '</div></div>';
+  }
+  h += '<div class="mt18 actions"><button class="btn ghost" onclick="signOut()">Sign out</button></div>';
+  var sc = document.getElementById('scrim'), was = sc.classList.contains('on'), y = sc.scrollTop;
+  document.getElementById('modal').innerHTML = h;
+  openScrim();
+  if (was && document.querySelector('#modal .shead')) sc.scrollTop = y;
+  if (m) pushCheck();
+}
+
+/* ---------- album formats ----------
+ * Each member picks how their albums show around the app: on vinyl (the record peeking out from
+ * behind the cover), on CD (a jewel case and a disc) or on cassette (a tape with turning reels).
+ * Saved to the account, so everyone sees your format on your profile, Top 4 and club picks. */
+var FORMATS = [['vinyl', 'Vinyl'], ['cd', 'CD'], ['cassette', 'Cassette']];
+var formatPending = '', formatMsg = '';
+function formatOf(m) {
+  var f = D && D.formats && D.formats[m];
+  return f === 'cd' || f === 'cassette' ? f : 'vinyl';
+}
+/* What sits behind the cover. Cassette reels are drawn so the right one shows past the cover. */
+function mediaBits(f) {
+  if (f === 'cd') return '<span class="cd"></span>';
+  if (f === 'cassette') return '<span class="tape"><i class="win"></i><i class="reel l"></i><i class="reel r"></i></span>';
+  return '<span class="rec"></span>';
+}
+/* A small cover (Top 4, club picks) with its format peeking out. */
+function inFormat(f, art) {
+  return '<span class="fbox fmt-' + f + '"><span class="fm">' + mediaBits(f) + '</span><span class="fart">' + art + '</span></span>';
+}
+/* The big cover in the album popup, in the picker's format. */
+function discFor(a) {
+  var f = formatOf(a.pickedBy);
+  return '<div class="disc fmt-' + f + '"><div class="vinyl">' + mediaBits(f) + '</div><span class="cwrap">' + img(a, 'cover') + '</span></div>';
+}
+function formatSample() {
+  var me = rateState.member, w = thisWeek(), fav = favsOf(me)[0];
+  return (fav && fav.cover && fav) || (w && w.cover && w) || null;
+}
+function formatBox() {
+  var me = rateState.member, cur = formatOf(me), sample = formatSample();
+  var art = sample ? '<img src="' + esc(artAt(sample.cover, THUMB_PX)) + '" alt="">' : '<span class="fnone">♪</span>';
+  var h = '<div class="fmtpick" role="radiogroup" aria-label="Album format">' + FORMATS.map(function (o) {
+    return '<button role="radio" aria-checked="' + (cur === o[0]) + '" class="' + (cur === o[0] ? 'on' : '') + '" onclick="setFormat(\'' + o[0] + '\')">' +
+      inFormat(o[0], art) + '<b>' + o[1] + '</b></button>';
+  }).join('') + '</div>';
+  return '<div id="formatBox">' + h + '<div class="mt8 t2">' + esc(formatMsg || 'How your albums show on your profile, Top 4 and picks. Everyone in the club sees it.') + '</div></div>';
+}
+function refreshFormatBox() { var el = document.getElementById('formatBox'); if (el) el.outerHTML = formatBox(); }
+/* Shows right away, then saves to the account. Goes back if the server says no. */
+function setFormat(f) {
+  var me = rateState.member; if (!me || !D) return;
+  var before = formatOf(me);
+  if (before === f) return;
+  D.formats = D.formats || {};
+  D.formats[me] = f; formatPending = f; formatMsg = '';
+  storeSet('ad.data', JSON.stringify(D));
+  refreshFormatBox();
+  api('setFormat', [f]).then(function () {
+    if (formatPending === f) formatPending = '';
+  }, function (e) {
+    if (formatPending !== f) return;
+    formatPending = ''; D.formats[me] = before; storeSet('ad.data', JSON.stringify(D));
+    formatMsg = 'Couldn\'t save: ' + errText(e); refreshFormatBox(); formatMsg = '';
+  });
+}
+
+/* ---------- motion ----------
+ * Two switches, saved on this phone: moving covers (records spin, CDs catch the light, tape reels
+ * turn, the big cover drifts and tilts) and every animation in the app. The phone's own Reduce
+ * Motion setting still turns everything off too. */
+function coversMoving() { return storeGet('ad.covers') !== 'off'; }
+function motionOn() { return storeGet('ad.motion') !== 'off'; }
+function applyMotion() {
+  var r = document.documentElement;
+  r.classList.toggle('nomotion', !motionOn());
+  r.classList.toggle('stillcovers', !motionOn() || !coversMoving());
+}
+function toggleCovers() { if (!motionOn()) return; storeSet('ad.covers', coversMoving() ? 'off' : 'on'); applyMotion(); refreshMotionBox(); }
+function toggleMotion() { storeSet('ad.motion', motionOn() ? 'off' : 'on'); applyMotion(); refreshMotionBox(); }
+function motionBox() {
+  var all = motionOn(), cov = all && coversMoving(), sys = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  return '<div id="motionBox"><div class="pushlist">' +
+    '<button class="pushrow" role="switch" aria-checked="' + cov + '"' + (all ? '' : ' aria-disabled="true"') + ' onclick="toggleCovers()"><span><b>Moving covers</b><small>' +
+      (all ? 'Records spin, CDs catch the light, tape reels turn, and the big cover drifts and tilts' : 'Off while all animations are off') + '</small></span><i class="tgl' + (cov ? ' on' : '') + '"></i></button>' +
+    '<button class="pushrow" role="switch" aria-checked="' + all + '" onclick="toggleMotion()"><span><b>Animations</b><small>Slides, fades, confetti and everything else that moves</small></span><i class="tgl' + (all ? ' on' : '') + '"></i></button>' +
+    '</div>' + (sys && all ? '<div class="mt8 t2">Reduce Motion is on in your phone\'s settings, so the app is keeping still anyway.</div>' : '') + '</div>';
+}
+function refreshMotionBox() { var el = document.getElementById('motionBox'); if (el) el.outerHTML = motionBox(); }
+/* The big cover leans toward your finger (or mouse) and catches a shine. */
+function coverTilt() {
+  var w = document.querySelector('#modal .cwrap');
+  if (!w || calm()) return;
+  var reset = function () { w.style.removeProperty('--rx'); w.style.removeProperty('--ry'); w.style.removeProperty('--sx'); w.classList.remove('tilting'); };
+  w.addEventListener('pointermove', function (e) {
+    if (calm() || document.documentElement.classList.contains('stillcovers')) return;
+    var b = w.getBoundingClientRect(), x = (e.clientX - b.left) / b.width - 0.5, y = (e.clientY - b.top) / b.height - 0.5;
+    w.classList.add('tilting');
+    w.style.setProperty('--rx', (-y * 14).toFixed(2) + 'deg');
+    w.style.setProperty('--ry', (x * 14).toFixed(2) + 'deg');
+    w.style.setProperty('--sx', Math.round((x + 0.5) * 100) + '%');
+  });
+  w.addEventListener('pointerleave', reset);
+  w.addEventListener('pointercancel', reset);
+  w.addEventListener('pointerup', function (e) { if (e.pointerType !== 'mouse') reset(); });
 }
 
 /* ---------- member profiles and Top 4 ----------
@@ -2038,20 +2159,20 @@ function favUrl(f) {
   return platformPref() === 'spotify' ? 'https://open.spotify.com/search/' + q + '/albums' : 'https://music.apple.com/us/search?term=' + q;
 }
 /* One poster in a Top 4 row. Club albums open their popup; anything else opens on the member's platform. */
-function favPoster(f, i, small) {
+function favPoster(f, i, small, fmt) {
   var art = f.cover ? '<img src="' + esc(small ? artAt(f.cover, THUMB_PX) : f.cover) + '" alt="" decoding="async">' : '<span class="fnone">' + esc(f.album.charAt(0)) + '</span>';
   var cap = small ? '' : '<span class="fcap"><b>' + esc(f.album) + '</b><span>' + esc(f.artist) + (f.year ? ' · ' + esc(f.year) : '') + '</span></span>';
   var club = small ? null : favClub(f);
   var title = esc(f.album + ' by ' + f.artist);
   if (small) return '<span class="fslot" title="' + title + '">' + art + '</span>';
-  if (club) return '<button class="fslot" title="' + title + '" onclick="openAlbum(' + club.row + ')">' + art + '<span class="fclub">Club pick</span>' + cap + '</button>';
-  return '<a class="fslot" href="' + esc(favUrl(f)) + '" target="_blank" rel="noopener" title="' + title + '">' + art + cap + '</a>';
+  if (club) return '<button class="fslot hasfmt" title="' + title + '" onclick="openAlbum(' + club.row + ')">' + inFormat(fmt, art + '<span class="fclub">Club pick</span>' + cap) + '</button>';
+  return '<a class="fslot hasfmt" href="' + esc(favUrl(f)) + '" target="_blank" rel="noopener" title="' + title + '">' + inFormat(fmt, art + cap) + '</a>';
 }
 /* The four slots. own: empty slots invite you to add; otherwise they stay blank. */
 function favRow(m, small) {
   var list = favsOf(m), own = m === rateState.member, h = '<div class="favs' + (small ? ' small' : '') + '">';
   for (var i = 0; i < FAV_MAX; i++) {
-    if (list[i]) h += favPoster(list[i], i, small);
+    if (list[i]) h += favPoster(list[i], i, small, formatOf(m));
     else if (own && !small) h += '<button class="fslot empty" onclick="openFavEdit()" aria-label="Add a favorite album"><span>+</span></button>';
     else h += '<span class="fslot empty"></span>';
   }
@@ -2092,11 +2213,11 @@ function openMember(m) {
   if (!picks.length) h += '<div class="muted">No picks yet.</div>';
   else h += '<div class="mpicks">' + picks.map(function (a) {
     var soon = a.date && a.date > D.today;
-    return '<button class="mpick" onclick="openAlbum(' + a.row + ')">' + img(a, 'cover') +
+    return '<button class="mpick" onclick="openAlbum(' + a.row + ')">' + inFormat(formatOf(m), img(a, 'cover')) +
       '<span class="t1">' + esc(a.album) + '</span><span class="t2">' + (soon ? 'Coming ' + esc(fmtDate(a.date)) : a.avg == null || veiled(a) ? esc(a.season) : fmt(a.avg) + ' avg') + '</span></button>';
   }).join('') + '</div>';
   h += memberMore(m);
-  if (own) h += '<div class="mt14"><button class="linkish" onclick="openProfile()">Your settings ›</button></div>';
+  if (own) h += '<div class="mt14"><button class="linkish" onclick="openSettings()">Settings ›</button></div>';
   document.getElementById('modal').innerHTML = h;
   var sc = document.getElementById('scrim'), was = sc.classList.contains('on');
   openScrim();
@@ -2366,7 +2487,7 @@ window.addEventListener('popstate', function () {
 
 /* ---------- motion helpers ---------- */
 
-function calm() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+function calm() { return document.documentElement.classList.contains('nomotion') || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 /* A number that counts up when it first appears. */
 function cnt(v) { return '<span class="cnt" data-v="' + v + '">' + fmt(v) + '</span>'; }
 function runCounts(root) {
@@ -3668,7 +3789,7 @@ var signState = { members: null, name: null, hint: '', busy: false, err: '' };
 function chrome(on) {
   document.getElementById('nav').style.display = on ? '' : 'none';
   document.querySelector('header').classList.toggle('bare', !on);
-  if (!on) document.getElementById('avatar').style.display = 'none';
+  if (!on) { document.getElementById('avatar').style.display = 'none'; document.getElementById('cog').style.display = 'none'; }
 }
 
 function renderSignIn() {

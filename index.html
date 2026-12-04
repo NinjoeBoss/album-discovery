@@ -96,6 +96,12 @@ try { if (AD_START_KEY && !adStandalone()) adCleanUrl(''); adApplyAppKey(); } ca
   var t = 'auto'; try { t = localStorage.getItem('ad.theme') || 'auto'; } catch (e) {}
   var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  /* Motion (Settings): all animations off, or just the moving covers. Also set before the page draws. */
+  try {
+    var still = localStorage.getItem('ad.motion') === 'off';
+    if (still) document.documentElement.classList.add('nomotion');
+    if (still || localStorage.getItem('ad.covers') === 'off') document.documentElement.classList.add('stillcovers');
+  } catch (e) {}
   if (dark) { var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', '#181524'); }
   /* Album colors: this phone keeps the last ones drawn, so they show straight away (app.js checks them once data loads). */
   try {
@@ -110,11 +116,12 @@ try { if (AD_START_KEY && !adStandalone()) adCleanUrl(''); adApplyAppKey(); } ca
 </script>
 <script src="config.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=ad-v122">
+<link rel="stylesheet" href="app.css?v=ad-v123">
 </head>
 <body>
 <header>
   <div class="brand"><h1>Club Music</h1>
+    <button class="cog" id="cog" style="display:none" onclick="openSettings()" aria-label="Settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <button class="avatar" id="avatar" style="display:none" onclick="openProfile()" aria-label="Your profile"></button></div>
   <nav id="nav" class="inked" aria-label="Pages">
     <span class="ink" id="ink"></span>
@@ -129,6 +136,6 @@ try { if (AD_START_KEY && !adStandalone()) adCleanUrl(''); adApplyAppKey(); } ca
 <div class="flow" id="flow" role="dialog" aria-label="Cover Flow"></div>
 <div class="scrim" id="scrim"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
 
-<script src="app.js?v=ad-v122"></script>
+<script src="app.js?v=ad-v123"></script>
 </body>
 </html>

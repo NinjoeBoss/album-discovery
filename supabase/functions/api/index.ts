@@ -106,6 +106,10 @@ async function setFavorites(s: Session, list: unknown) {
   await sql`update club.members set favorites = ${sql.json(out)} where name = ${s.member}`;
   return out;
 }
+/** How a member's albums show around the app: vinyl (default), cd or cassette. */
+const FORMATS = ["vinyl", "cd", "cassette"];
+const formatOut = (f: unknown) => FORMATS.includes(String(f)) ? String(f) : "vinyl";
+
 /** A member's album theme as the app reads it: { week, album } or null for the club's usual purple. */
 function themeOut(t: any) {
   if (!t || typeof t !== "object") return null;
@@ -415,7 +419,7 @@ async function getData(s: Session | null) {
 
   const me = s ? members.find((m) => m.name === s.member) : null;
   const [mp] = s ? await sql`select push_prefs, theme from club.members where name = ${s.member}` : [];
-  const favRows = await sql`select name, favorites from club.members`;
+  const favRows = await sql`select name, favorites, format from club.members`;
   const rated = new Set(rows.filter((r) => r.album && ratings.some((x) => x.album_id === r.id && x.score != null)).map((r) => normName(r.album) + "|" + normName(r.artist)));
   const favorites = Object.fromEntries(names.map((n) => [n, (favRows.find((r) => r.name === n)?.favorites || [])
     .filter((f: any) => rated.has(normName(f.album) + "|" + normName(f.artist))).slice(0, FAVORITES_MAX)]));
@@ -430,6 +434,7 @@ async function getData(s: Session | null) {
     slots, turn: slots.length ? slots[0].turn : "",
     rotation: rot, commentMax: COMMENT_MAX,
     favorites,
+    formats: Object.fromEntries(names.map((n) => [n, formatOut(favRows.find((r) => r.name === n)?.format)])),
     waitAlbum: await waitAlbum(),
     today,
   };
@@ -886,7 +891,7 @@ async function pushCron(secretArg: unknown) {
 
 /* ---------- dispatch ---------- */
 
-const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites", "setAlbumTheme"]);
+const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites", "setAlbumTheme", "setFormat"]);
 let liveMarked = false;
 
 async function dispatch(req: any) {
@@ -935,6 +940,13 @@ async function dispatch(req: any) {
     }
     case "setFavorites": return setFavorites(s, a[0]);
     case "setAlbumTheme": return setAlbumTheme(s, a[0]);
+    case "setFormat": {
+      const f = String(a[0] || "");
+      if (!FORMATS.includes(f)) fail("Pick vinyl, CD or cassette.");
+      await rateLimit("format|" + s.member, 60, 600, "That's a lot of changes. Try again in a few minutes.");
+      await sql`update club.members set format = ${f} where name = ${s.member}`;
+      return f;
+    }
     case "songLinks": return songLinks(a[0], a[1], a[2]);
     case "previews": return previews(a[0]);
     case "appKey": return appKey(s);
