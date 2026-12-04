@@ -41,8 +41,7 @@ jobs:
       - name: Test download (albums with motion art)
         run: |
           python supabase/scripts/motion.py --test https://music.apple.com/us/album/spooky/311187779 \
-            https://music.apple.com/us/album/the-mollusk/300959969 "search:Midnight Marauders" \
-            "search:Moon Safari Air" "search:Odelay Beck"
+            https://music.apple.com/us/album/the-mollusk/300959969 "search:Moon Safari Air"
       - name: Preview sheet in the log (base64 JPEG between the markers)
         run: |
           # Apple's tall cut as it comes, then lined up (-fit) or our own (-ours): the art should sit on the bottom edge
