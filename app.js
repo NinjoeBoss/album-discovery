@@ -2073,7 +2073,9 @@ function discFor(a) {
  * the screen edge to edge and fades into the album's color, with the title, ratings and the rest below. */
 function artFor(a) {
   var mov = movTag(a);
-  return '<div class="aart' + (mov ? ' hasmov' : '') + '">' + img(a, 'cover') + mov + '<span class="ablur"></span><span class="afade"></span></div>';
+  // --art: a blurred copy of the cover fills the band above it (under the status bar), so the art starts a little lower but still bleeds to the top
+  var bg = a.cover ? ' style="--art:url(\'' + esc(String(a.cover).replace(/'/g, '%27')) + '\')"' : '';
+  return '<div class="aart' + (mov ? ' hasmov' : '') + '"' + bg + '><div class="asq">' + img(a, 'cover') + mov + '</div><span class="ablur"></span><span class="afade"></span></div>';
 }
 /* Apple Music's own motion art, when the album has it (the Motion covers workflow saves it). playMotion starts it. */
 function movTag(a) {
