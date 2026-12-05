@@ -48,13 +48,13 @@ jobs:
           echo "== $MEMBER's sessions"
           q "select count(*), max(last_used) from club.sessions where member = '$MEMBER'"
           echo "== Short window rate limits"
-          q "select * from club.rate_hits where key like '%$MEMBER%'" || true
+          q "select * from club.rate_hits " | grep -i "$MEMBER" || true
 
       - name: Function error logs (last 3 days)
         run: |
-          sql="select timestamp, event_message from function_logs where event_message ilike '%mail%' or event_message ilike '%error%' or event_message ilike '%code%' order by timestamp desc limit 40"
-          start=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ); end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sql="select timestamp, event_message from function_logs where timestamp > timestamp_sub(current_timestamp(), interval 3 day) order by timestamp desc limit 60"
+          start=$(date -u -d '23 hours ago' +%Y-%m-%dT%H:%M:%SZ); end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           curl -sS --max-time 30 -G -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" \
-            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/analytics/endpoints/logs.all" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/analytics/endpoints/logs" \
             | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/•••@•••/g' | head -c 6000; echo
