@@ -1258,7 +1258,14 @@
   .aart.inset { width: 86%; max-width: 440px; margin: 0 auto; padding-top: calc(env(safe-area-inset-top) + 60px); aspect-ratio: auto;
     overflow: visible; background: none; }
   .aart.inset .cover { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: rgba(0,0,0,.12);
-    box-shadow: 0 12px 34px rgba(0,0,0,.30), 0 2px 8px rgba(0,0,0,.18), 0 0 0 .5px rgba(255,255,255,.10); }
+    box-shadow: 0 34px 64px -14px rgba(0,0,0,.55), 0 20px 34px -16px rgba(0,0,0,.45), 0 8px 16px -4px rgba(0,0,0,.24),
+      0 2px 4px rgba(0,0,0,.22), 0 0 0 .5px rgba(255,255,255,.10); }
+  /* depth: a lit top edge and a faint shade toward the bottom, like a real sleeve catching light */
+  .aart.inset .icov::after { content: ''; position: absolute; inset: 0; border-radius: 10px; pointer-events: none; z-index: 1;
+    background: linear-gradient(180deg, rgba(255,255,255,.07) 0%, rgba(255,255,255,0) 28%, rgba(0,0,0,0) 70%, rgba(0,0,0,.10) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.25); }
+  html[data-theme="dark"] .aart.inset .cover { box-shadow: 0 34px 70px -12px rgba(0,0,0,.75), 0 20px 36px -14px rgba(0,0,0,.6),
+      0 8px 16px -4px rgba(0,0,0,.35), 0 2px 4px rgba(0,0,0,.3), 0 0 0 .5px rgba(255,255,255,.12); }
   .scrim.albumview .aart.inset + .mhead { margin-top: 22px; }
   /* the same glow as this week's cover on Home: a blurred, saturated copy of the art behind it and a halo in its color */
   .aart.inset .icov { position: relative; display: block; z-index: 0; }
