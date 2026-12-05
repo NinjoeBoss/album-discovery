@@ -1,0 +1,60 @@
+# One off sign in email check. Runs only on the signin-check branch.
+# Every email address is masked, because this repo's logs are public.
+name: Sign in check
+
+on:
+  push:
+    branches: [signin-check]
+
+env:
+  MEMBER: Luke
+  MAILER_DEPLOYMENT_ID: AKfycbwJQcPMYR2FfdVh-AwIXo_dT0t_V1PR92nCaxjux-Z2akJMAu0Q1io6CtaSk2xhWr7_
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      MEMBERS_GS: ${{ secrets.MEMBERS_GS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mailer answers
+        run: |
+          echo "GET: $(curl -sSL --max-time 30 "https://script.google.com/macros/s/$MAILER_DEPLOYMENT_ID/exec" | head -c 200)"
+          # Bad secret on purpose: should come back "Not allowed." (proves doPost runs, sends nothing)
+          echo "POST bad secret: $(curl -sSL --max-time 30 -H 'Content-Type: text/plain' -d '{"action":"mail","secret":"x","to":"x@x.x"}' "https://script.google.com/macros/s/$MAILER_DEPLOYMENT_ID/exec" | head -c 200)"
+
+      - name: Database
+        run: |
+          set -euo pipefail
+          db=$(bash .github/scripts/supabase_db_url.sh); echo "::add-mask::$db"
+          q() { psql "$db" -qtA -F ' | ' -c "$1"; }
+          # Mask every member email before printing anything.
+          for e in $(q "select email from club.members"); do echo "::add-mask::$e"; done
+          for e in $(printf '%s' "$MEMBERS_GS" | grep -oiE "[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]+"); do echo "::add-mask::$e"; done
+          echo "== Members (email shape only)"
+          q "select name, split_part(email,'@',2) as domain, length(email) as len, email <> lower(trim(email)) as has_caps_or_spaces, is_admin from club.members order by sort"
+          dbmail=$(q "select email from club.members where name = '$MEMBER'")
+          echo "== Is $MEMBER's database email in the mailer's allow list (Members.gs)?"
+          if printf '%s' "$MEMBERS_GS" | grep -qiF "'$dbmail'" || printf '%s' "$MEMBERS_GS" | grep -qiF "\"$dbmail\""; then echo "yes"; else echo "NO: the mailer would refuse it (Not a club address)"; fi
+          printf '%s' "$MEMBERS_GS" | grep -i "$MEMBER" | sed -E 's/[A-Za-z0-9._%+-]+@/•••@/g' || echo "($MEMBER not named in Members.gs)"
+          echo "== Code counts, last 7 days"
+          q "select day, member, sent, wrong, alerted from club.signin_counts where day > current_date - 7 and member in ('$MEMBER','*') order by day desc, member"
+          echo "== Pending code for $MEMBER"
+          q "select tries, expires, expires > now() as still_good from club.codes where member = '$MEMBER'"
+          echo "== $MEMBER's sessions"
+          q "select count(*), max(last_used) from club.sessions where member = '$MEMBER'"
+          echo "== Short window rate limits"
+          q "select * from club.rate_hits where key like '%$MEMBER%'" || true
+
+      - name: Function error logs (last 3 days)
+        run: |
+          sql="select timestamp, event_message from function_logs where event_message ilike '%mail%' or event_message ilike '%error%' or event_message ilike '%code%' order by timestamp desc limit 40"
+          start=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ); end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          curl -sS --max-time 30 -G -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --data-urlencode "sql=$sql" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/analytics/endpoints/logs.all" \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/•••@•••/g' | head -c 6000; echo
