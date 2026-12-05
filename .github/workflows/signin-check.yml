@@ -50,6 +50,21 @@ jobs:
           echo "== Short window rate limits"
           q "select * from club.rate_hits " | grep -i "$MEMBER" || true
 
+      - name: Test email to Jonathan, then reset Luke's count for today
+        run: |
+          set -euo pipefail
+          db=$(bash .github/scripts/supabase_db_url.sh); echo "::add-mask::$db"
+          q() { psql "$db" -qtA -F ' | ' -c "$1"; }
+          to=$(q "select email from club.members where name = 'Jonathan'"); echo "::add-mask::$to"
+          mailer=$(printf 'club-music-mailer|%s' "$SUPABASE_DB_PASSWORD" | sha256sum | cut -c1-64); echo "::add-mask::$mailer"
+          body=$(python3 -c 'import json,sys; print(json.dumps({"action":"mail","secret":sys.argv[1],"to":sys.argv[2],"subject":"Club Music: mailer test","body":"Test from the sign in check. If you got this, sign in emails are sending."}))' "$mailer" "$to")
+          echo "Mailer reply: $(curl -sSL --max-time 30 -H 'Content-Type: text/plain' -d "$body" "https://script.google.com/macros/s/$MAILER_DEPLOYMENT_ID/exec")"
+          day=$(TZ=America/Los_Angeles date +%F)
+          q "update club.signin_counts t set sent = greatest(0, t.sent - l.sent) from club.signin_counts l where l.day = '$day' and l.member = 'Luke' and t.day = '$day' and t.member = '*'"
+          q "delete from club.signin_counts where day = '$day' and member = 'Luke'"
+          q "delete from club.rate_hits where bucket = 'code|Luke'" || true
+          echo "== After reset"; q "select day, member, sent, wrong from club.signin_counts where day = '$day'"
+
       - name: Function error logs (last 23 hours)
         run: |
           start=$(date -u -d '23 hours ago' +%Y-%m-%dT%H:%M:%SZ); end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
