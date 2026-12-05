@@ -1286,19 +1286,41 @@
   .scrim.albumview .mhead .ameta { margin-top: 6px; font-size: var(--t-sm); font-weight: 700; color: var(--muted); }
   .scrim.albumview .mhead .eyebrow { margin-top: 4px; font-size: var(--t-2xs); }
   .scrim.albumview .mbody { margin-top: 20px; }
-  /* close (and back to a profile) float over the art as glass buttons */
-  .scrim.albumview .close, .scrim.albumview .pback { position: absolute; top: calc(env(safe-area-inset-top) + 10px); z-index: 6; color: #fff;
+  /* the top bar stays at the top while the page scrolls (albumScroll sets --p, --t, --ay, --ab as you scroll).
+     Over the art it's clear, with glass buttons; once the title reaches it, it turns solid in the album's color
+     and the title moves into it, like Apple Music. It takes no room: the art still starts at the very top. */
+  .scrim.albumview .modal { --p: 0; --t: 0; --ay: 0px; --ab: 0; }
+  .scrim.albumview .abar { --bh: calc(env(safe-area-inset-top) + 60px); position: sticky; top: 0; z-index: 6; display: flex; align-items: center;
+    height: var(--bh); margin: 0 calc(var(--gut) * -1) calc(var(--bh) * -1); padding: env(safe-area-inset-top) 14px 0; box-sizing: border-box; pointer-events: none; }
+  .scrim.albumview .abar > button { pointer-events: auto; }
+  .scrim.albumview .abar::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--p);
+    background: color-mix(in srgb, var(--abg) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+    box-shadow: 0 .5px 0 var(--line); }
+  .scrim.albumview .abt { position: absolute; left: 64px; right: 64px; bottom: 0; height: 60px; line-height: 60px; text-align: center; pointer-events: none;
+    font-size: var(--t-base); font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    opacity: var(--t); transform: translateY(calc((1 - var(--t)) * 8px)); }
+  /* close (and back to a profile): glass over the art, then quiet buttons on the solid bar */
+  .scrim.albumview .abar .close, .scrim.albumview .abar .pback { position: relative; top: auto; right: auto; left: auto; z-index: 1; color: #fff;
     background: rgba(18, 16, 26, .32); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4);
-    box-shadow: inset 0 0 0 .5px rgba(255,255,255,.28), 0 2px 10px rgba(0,0,0,.18); }
-  .scrim.albumview .close { right: 14px; width: 40px; height: 40px; }
-  .scrim.albumview .pback { left: 14px; padding: 10px 14px; border-radius: 99px; font-size: var(--t-sm); }
+    box-shadow: inset 0 0 0 .5px rgba(255,255,255,.28), 0 2px 10px rgba(0,0,0,.18); transition: color .25s ease, background-color .25s ease, box-shadow .25s ease; }
+  .scrim.albumview .abar .close { margin-left: auto; width: 40px; height: 40px; }
+  .scrim.albumview .abar .pback { height: 40px; padding: 0 14px; border-radius: 99px; font-size: var(--t-sm); white-space: nowrap; }
+  .scrim.albumview .pbn { display: inline-block; max-width: 16em; overflow: hidden; vertical-align: bottom; transition: max-width .3s ease, opacity .2s ease; }
+  .scrim.albumview .abar.solid .close, .scrim.albumview .abar.solid .pback { color: var(--ink); background-color: color-mix(in srgb, var(--ink) 9%, transparent); box-shadow: none; }
+  .scrim.albumview .abar.solid .pback { padding: 0 15px; }
+  .scrim.albumview .abar.solid .pbn { max-width: 0; opacity: 0; } /* just the ‹ once the title is up there */
+  /* the live art slides up slower than the page and blurs on its way out */
+  .aart:not(.inset) > .cover, .aart:not(.inset) > .mov { transform: translate3d(0, var(--ay), 0); }
+  .aart .ablur { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: var(--ab);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); background: color-mix(in srgb, var(--abg) 18%, transparent); }
+  .aart.inset .ablur { display: none; }
   .scrim.albumview .rate-dock { margin: 16px calc(var(--gut) * -1) calc(var(--gut) * -1); padding-left: var(--gut); padding-right: var(--gut); border-radius: 0;
     background: var(--abg); }
   /* wider screens: the same page as a sheet with rounded corners */
   @media (min-width: 621px) {
     .scrim.albumview { padding-top: 30px; }
     .scrim.albumview .modal { --gut: 18px; min-height: 0; border-radius: var(--r-lg); margin-bottom: 30px; overflow: clip; }
-    .scrim.albumview .close, .scrim.albumview .pback { top: 12px; }
+    .scrim.albumview .abar { --bh: 60px; padding-top: 0; }
   }
   /* no slow zoom on the big cover: every album's art shows at the same size */
 
