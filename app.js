@@ -1888,8 +1888,11 @@ function openAlbum(row) {
   var soon = a.date && a.date > D.today;
   var medal = r && r <= 3 ? ' · ' + ['Gold', 'Silver', 'Bronze'][r - 1] : '';
   var hid = veiled(a);
-  var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
-    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹ ' + esc(fromMember) + '\'s profile</button>' : '') + '<div class="mhero">' + artFor(a) +
+  // The top bar stays put while the page scrolls under it (albumScroll): clear over the art, then solid with the title in it.
+  var h = '<div class="abar">' +
+    (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹<span class="pbn"> ' + esc(fromMember) + '\'s profile</span></button>' : '') +
+    '<div class="abt" aria-hidden="true">' + esc(a.album) + '</div>' +
+    '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button></div><div class="mhero">' + artFor(a) +
     '<div class="mhead"><h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + '</div>' +
       ((a.genre || a.year) ? '<div class="ameta">' + [a.genre, a.year].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
       '<div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div></div>' +
@@ -2082,7 +2085,7 @@ function artFor(a) {
   /* The clip's first frame shows right away (the poster, cached by warmPosters), and the clip starts over the same
      frame, so the art doesn't jump from the still cover to the moving one. */
   return '<div class="aart hasmov' + (a.motionTall ? ' tall' : '') + '"><img class="cover poster" src="' + esc(posterOf(a.motionTall || a.motion)) +
-    '" data-cover="' + esc(a.cover) + '" alt="" onerror="posterFail(this)">' + movTag(a, a.motionTall) + '<span class="afade"></span></div>';
+    '" data-cover="' + esc(a.cover) + '" alt="" onerror="posterFail(this)">' + movTag(a, a.motionTall) + '<span class="ablur"></span><span class="afade"></span></div>';
 }
 /* A clip's poster: its first frame, saved next to it by the Motion covers workflow. */
 function posterOf(url) { return String(url || '').replace(/\.mp4(\?.*)?$/, '.jpg'); }
@@ -2438,9 +2441,10 @@ function openScrim(isAlbum) {
   s.classList.remove('closing');
   m.classList.toggle('album', !!isAlbum);
   s.classList.toggle('albumview', !!isAlbum); // album popups fill the screen, art first
-  if (!isAlbum) m.classList.remove('glowing');
+  if (!isAlbum) { m.classList.remove('glowing'); m.style.minHeight = ''; }
   s.classList.add('on');
   s.scrollTop = 0;
+  if (isAlbum) albumScroll();
   document.body.classList.add('locked');
   popupOpen = true; syncBack();
 }
@@ -2463,6 +2467,39 @@ function closeAlbum(swipedMs) {
   closeTimer = setTimeout(function () { s.classList.remove('on', 'closing'); }, 220);
 }
 document.getElementById('scrim').addEventListener('click', function (e) { if (e.target.id === 'scrim') closeAlbum(); });
+
+/* ---------- album page scroll, like Apple Music ----------
+ * The top bar (close, back) stays put. As the page scrolls, the live art slides up slower than the page and
+ * blurs as it goes; when the title reaches the bar, the bar turns solid in the album's color and the title
+ * moves into it. Scroll back up and it all unwinds. Animations off: the bar still works, the art just scrolls.
+ * Sets on the popup: --ay (how far the art lags), --ab (art blur), --p (bar solid), --t (title in the bar). */
+var abarRaf = 0;
+function albumScroll() {
+  abarRaf = 0;
+  var s = document.getElementById('scrim');
+  if (!s.classList.contains('albumview') || !s.classList.contains('on')) return;
+  var m = document.getElementById('modal'), bar = m.querySelector('.abar'), h2 = m.querySelector('.mhead h2'), art = m.querySelector('.aart');
+  if (!bar || !h2) return;
+  var clamp = function (v) { return v < 0 ? 0 : v > 1 ? 1 : v; };
+  // A short page (few ratings) still scrolls far enough for the title to tuck up into the bar, like Apple's.
+  var mh = h2.parentNode, need = Math.ceil(mh.offsetTop + h2.offsetTop + h2.offsetHeight + 16 - bar.offsetHeight + s.clientHeight);
+  if (Math.abs((parseFloat(m.style.minHeight) || 0) - need) > 1) m.style.minHeight = need + 'px';
+  var y = Math.max(0, s.scrollTop), still = calm();
+  var d = h2.getBoundingClientRect().top - bar.getBoundingClientRect().bottom; // title's distance below the bar
+  var p = clamp(1 - d / 90), t = clamp((-d - h2.offsetHeight * 0.35) / 26);
+  var ab = art && !still ? clamp(y / (art.offsetHeight * 0.55)) : 0;
+  m.style.setProperty('--ay', (still ? 0 : Math.round(y * 0.4)) + 'px');
+  m.style.setProperty('--ab', ab.toFixed(3));
+  m.style.setProperty('--p', p.toFixed(3));
+  m.style.setProperty('--t', t.toFixed(3));
+  bar.classList.toggle('solid', p > 0.55);
+}
+(function () {
+  var s = document.getElementById('scrim');
+  var tick = function () { if (!abarRaf) abarRaf = requestAnimationFrame(albumScroll); };
+  s.addEventListener('scroll', tick, { passive: true });
+  window.addEventListener('resize', tick);
+})();
 
 /* ---------- swipe a popup away ----------
  * Like an iPhone sheet: when the popup is scrolled to the top, pull it down and it follows your finger
