@@ -22,7 +22,7 @@ function fmt(v) { return v == null ? '' : v.toFixed(2); }
 function num(v) { return v == null ? '' : String(Math.round(v * 100) / 100); }
 function fmtDate(s, long) { if (!s) return ''; var p = s.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2]); return d.toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' }); }
 /* Loading placeholders (gray shapes that sweep) and the shared "couldn't load" card. */
-var SK_HOME = '<div class="card" aria-busy="true" aria-label="Loading"><div class="skhero"><div class="sk art"></div><div><div class="sk ln" style="width:40%"></div><div class="sk ln big" style="width:75%"></div><div class="sk ln" style="width:50%"></div><div class="sk ln big" style="width:30%"></div><div class="sk ln round" style="height:40px;margin-top:18px"></div></div></div></div><div class="card"><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:70%"></div><div class="sk ln" style="width:45%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:55%"></div><div class="sk ln" style="width:30%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:80%"></div><div class="sk ln" style="width:55%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:60%"></div><div class="sk ln" style="width:35%"></div></div><div class="sk ln"></div></div></div>';
+var SK_HOME = '<div class="card" aria-busy="true" aria-label="Loading"><div class="skhero"><div class="sk art"></div><div><div class="sk ln" style="width:40%"></div><div class="sk ln big" style="width:75%"></div><div class="sk ln" style="width:50%"></div><div class="sk ln big" style="width:30%"></div><div class="sk ln round" style="height:40px;margin-top:16px"></div></div></div></div><div class="card"><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:70%"></div><div class="sk ln" style="width:45%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:55%"></div><div class="sk ln" style="width:30%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:80%"></div><div class="sk ln" style="width:55%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:60%"></div><div class="sk ln" style="width:35%"></div></div><div class="sk ln"></div></div></div>';
 function skChat() {
   return '<div class="skchat" aria-busy="true" aria-label="Loading the chat"><div class="sk b"></div><div class="sk b short"></div>' +
     '<div class="sk b me"></div><div class="sk b"></div><div class="sk b me short"></div></div>';
@@ -244,10 +244,10 @@ function albumThemeBox() {
   var h = '<div class="pushlist"><button class="pushrow" role="switch" aria-checked="' + !!t.week + '" onclick="themeWeekToggle()">' +
     '<span><b>Match this week\'s pick</b><small>' + (own ? 'On hold while your own album below is set' : 'Colors change every Thursday with the new album') + '</small></span>' +
     '<i class="tgl' + (t.week ? ' on' : '') + '"></i></button></div>';
-  if (own) h += '<div class="mt10 next themeown">' + img(own, 'thumb') + '<div><div class="eyebrow">Your own album</div><div class="t1">' + esc(own.album) + '</div>' +
-    '<div class="t2">' + esc(own.artist) + '</div></div><div class="vstack6"><button class="btn ghost" onclick="openThemePick()">Change</button>' +
+  if (own) h += '<div class="mt12 next themeown">' + img(own, 'thumb') + '<div><div class="eyebrow">Your own album</div><div class="t1">' + esc(own.album) + '</div>' +
+    '<div class="t2">' + esc(own.artist) + '</div></div><div class="vstack"><button class="btn ghost" onclick="openThemePick()">Change</button>' +
     '<button class="btn ghost" onclick="themeClear()">Clear</button></div></div>';
-  else h += '<div class="mt10"><button class="btn ghost" onclick="openThemePick()">Pick your own album</button><div class="mt6 t2">Any album you like. It overrides this week\'s pick until you clear it.</div></div>';
+  else h += '<div class="mt12"><button class="btn ghost" onclick="openThemePick()">Pick your own album</button><div class="mt8 t2">Any album you like. It overrides this week\'s pick until you clear it.</div></div>';
   return '<div id="themeBox">' + h + '<div class="mt8 t2" id="themeNote">' + esc(themeNowText()) + '</div></div>';
 }
 function refreshThemeNote() { var el = document.getElementById('themeNote'); if (el) el.textContent = themeNowText(); }
@@ -263,13 +263,13 @@ function openThemePick() {
   var w = thisWeek(); if (w) add(w);
   favsOf(me).forEach(add);
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button><div class="pr40"><div class="eyebrow">Appearance</div>' +
-    '<h2 class="mt4 mb6">Album colors</h2><div class="t2">Pick any album and the app takes its colors from the cover. It overrides this week\'s pick until you clear it.</div></div>';
-  if (quick.length) h += '<div class="mt14 section-title ml0">Quick picks</div><div class="results">' + quick.map(function (a, i) {
+    '<h2 class="mt4 mb8">Album colors</h2><div class="t2">Pick any album and the app takes its colors from the cover. It overrides this week\'s pick until you clear it.</div></div>';
+  if (quick.length) h += '<div class="mt16 section-title ml0">Quick picks</div><div class="results">' + quick.map(function (a, i) {
     return '<button class="res" onclick="themeChooseQuick(' + i + ')">' + img(a, 'cover') + '<div class="info"><div class="t1">' + esc(a.album) + '</div><div class="t2">' + esc(a.artist) + '</div>' +
       '<span class="tag">' + (a === w ? 'This week\'s pick' : 'In your Top 4') + '</span></div></button>';
   }).join('') + '</div>';
   P.quick = quick;
-  h += '<div class="mt14 section-title ml0">Search</div><form class="searchrow" onsubmit="themeSearch();return false">' +
+  h += '<div class="mt16 section-title ml0">Search</div><form class="searchrow" onsubmit="themeSearch();return false">' +
     '<input type="search" id="themeQ" placeholder="Album or artist" value="' + esc(P.query) + '" autocomplete="off">' +
     '<button class="btn primary"' + (P.busy ? ' disabled' : '') + '>' + (P.busy ? 'Searching…' : 'Search') + '</button></form>';
   if (P.err) h += '<div class="msg err">' + esc(P.err) + '</div>';
@@ -388,7 +388,7 @@ function askPlatform(kind, row, song) {
   var fromAlbum = document.getElementById('scrim').classList.contains('on') && !!document.querySelector('#modal .mhead');
   askFor = { kind: kind, row: row, song: song, back: fromAlbum };
   document.getElementById('modal').innerHTML = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
-    '<div class="pr40"><div class="eyebrow">Listen on</div><h2 class="mt4 mb6">Where do you listen?</h2>' +
+    '<div class="pr40"><div class="eyebrow">Listen on</div><h2 class="mt4 mb8">Where do you listen?</h2>' +
     '<div class="t2">Pick once and every album name, artist name and song opens there. You can change it anytime under your profile.</div></div>' +
     '<div class="pickplat"><button class="btn spotify" onclick="choosePlatform(\'spotify\')">Spotify</button>' +
     '<button class="btn apple" onclick="choosePlatform(\'apple\')">Apple Music</button></div>';
@@ -489,7 +489,7 @@ function platformSeg() {
   var p = platformPref();
   return '<div class="seg" id="platSeg">' + [['spotify', 'Spotify'], ['apple', 'Apple Music']].map(function (o) {
     return '<button class="' + (p === o[0] ? 'on' : '') + '" onclick="setPlatform(\'' + o[0] + '\')">' + o[1] + '</button>';
-  }).join('') + '</div><div class="mt6 t2" id="platNote">' + esc(platformNote()) + '</div>';
+  }).join('') + '</div><div class="mt8 t2" id="platNote">' + esc(platformNote()) + '</div>';
 }
 function setPlatform(p) {
   savePlatform(p);
@@ -527,7 +527,7 @@ function pushBox() {
   if (Notification.permission === 'denied') return note(AD_IOS ? 'Notifications are blocked. Turn them on in Settings › Notifications › Club Music, then come back here.' : 'Notifications are blocked for this site. Allow them in your browser\'s site settings, then come back here.');
   if (!pushState.checked) return note('Checking…');
   var msg = pushState.msg ? '<div class="t2 pushmsg">' + esc(pushState.msg) + '</div>' : '';
-  if (!pushState.sub) return '<div class="mb10 t2">Get notified on this phone about chat messages, new picks, ratings and reminders. You choose which.</div>' +
+  if (!pushState.sub) return '<div class="mb12 t2">Get notified on this phone about chat messages, new picks, ratings and reminders. You choose which.</div>' +
     '<button class="btn primary"' + (pushState.busy ? ' disabled' : '') + ' onclick="pushOn()">' + (pushState.busy ? 'Turning on…' : 'Turn on notifications') + '</button>' + msg;
   var p = pushPrefsNow();
   return '<div class="pushlist">' + PUSH_KINDS.map(function (k) {
@@ -803,7 +803,7 @@ function prep(data) {
 
 /* Shown on Rate and Add Album when this Google account isn't one of the members. */
 function notMember() {
-  return '<div class="card"><div class="eyebrow">Not on the club list</div><h2 class="mt6 mb8">Who\'s this?</h2>' +
+  return '<div class="card"><div class="eyebrow">Not on the club list</div><h2 class="mt8 mb8">Who\'s this?</h2>' +
     '<div class="muted">' + (D.me.email ? 'You\'re signed in to Google as <b>' + esc(D.me.email) + '</b>, which isn\'t linked to a member.'
       : 'The site couldn\'t tell which Google account you\'re using.') +
     ' Sign out from your profile and sign in again, or ask Jonathan to check the member list.</div></div>';
@@ -1107,7 +1107,7 @@ function renderAdd() {
 
   if (addState.picked) {
     var p = addState.picked;
-    h += '<div class="mt14 chosen">' + (p.cover ? '<img class="cover" src="' + esc(p.cover) + '" alt="">' : '<div class="cover"></div>') +
+    h += '<div class="mt16 chosen">' + (p.cover ? '<img class="cover" src="' + esc(p.cover) + '" alt="">' : '<div class="cover"></div>') +
       '<div class="fields">' +
         '<div class="field"><label>Album</label><input type="text" id="pAlbum" value="' + esc(p.album) + '" oninput="addState.picked.album=this.value" maxlength="150"></div>' +
         '<div class="field"><label>Artist</label><input type="text" id="pArtist" value="' + esc(p.artist) + '" oninput="addState.picked.artist=this.value" maxlength="150"></div>' +
@@ -1121,7 +1121,7 @@ function renderAdd() {
         '<button class="jself-c linkish" onclick="addState.picked=null;show(\'add\')">Pick a different album</button>' +
       '</div>';
   } else {
-    h += '<div class="mt14 searchrow"><input type="search" id="q" placeholder="Search an album or artist" value="' + esc(addState.query) + '" onkeydown="if(event.key===\'Enter\')runSearch()" autocomplete="off">' +
+    h += '<div class="mt16 searchrow"><input type="search" id="q" placeholder="Search an album or artist" value="' + esc(addState.query) + '" onkeydown="if(event.key===\'Enter\')runSearch()" autocomplete="off">' +
       '<button class="btn primary" onclick="runSearch()"' + (addState.searching ? ' disabled' : '') + '>' + (addState.searching ? 'Searching…' : 'Search') + '</button></div>';
     if (addState.results) {
       if (!addState.results.length) h += '<div class="note">No matches. Try adding the artist name, or type it in yourself below.</div>';
@@ -1138,7 +1138,7 @@ function renderAdd() {
     }
     h += '<div class="mt12"><button class="linkish" onclick="manual()">Can\'t find it? Type it in yourself</button></div>';
   }
-  if (changing) h += '<div class="mt10"><button class="linkish" onclick="addState.changeRow=null;addState.picked=null;show(\'add\')">Keep my current pick</button></div>';
+  if (changing) h += '<div class="mt12"><button class="linkish" onclick="addState.changeRow=null;addState.picked=null;show(\'add\')">Keep my current pick</button></div>';
   h += '<div class="msg" id="addMsg"></div></div>';
   return h + addTail();
 }
@@ -1187,7 +1187,7 @@ function shareCard(pick) {
   var mine = myShareOn(pick.date, m);
   var changing = !!(mine && shareState.changeRow === mine.row);
   var h = '<div class="section-title">Heard it before?<span class="tag">Optional</span></div><div class="card">';
-  if (shareState.flash) { h += '<div class="mt0 mb10 msg ok">' + shareState.flash + '</div>'; shareState.flash = null; }
+  if (shareState.flash) { h += '<div class="mt0 mb12 msg ok">' + shareState.flash + '</div>'; shareState.flash = null; }
 
   if (mine && !changing) {
     h += '<div class="eyebrow">Your bonus share with ' + esc(pick.album) + ' · ' + esc(fmtDate(pick.date)) + '</div>' +
@@ -1209,7 +1209,7 @@ function shareCard(pick) {
   h += '<div class="eyebrow">' + (changing ? 'Swap your bonus share' : 'Share an album you already know') + ' · with ' + esc(pick.album) + '</div>';
   if (shareState.picked) {
     var p = shareState.picked;
-    h += '<div class="mt14 chosen">' + (p.cover ? '<img class="cover" src="' + esc(p.cover) + '" alt="">' : '<div class="cover"></div>') +
+    h += '<div class="mt16 chosen">' + (p.cover ? '<img class="cover" src="' + esc(p.cover) + '" alt="">' : '<div class="cover"></div>') +
       '<div class="fields">' +
         '<div class="field"><label>Album</label><input type="text" value="' + esc(p.album) + '" oninput="shareState.picked.album=this.value" maxlength="150"></div>' +
         '<div class="field"><label>Artist</label><input type="text" value="' + esc(p.artist) + '" oninput="shareState.picked.artist=this.value" maxlength="150"></div>' +
@@ -1221,7 +1221,7 @@ function shareCard(pick) {
         '<button class="jself-c linkish" onclick="shareState.picked=null;show(\'add\')">Pick a different album</button>' +
       '</div>';
   } else {
-    h += '<div class="mt14 searchrow"><input type="search" id="sq" placeholder="Search an album you already love" value="' + esc(shareState.query) + '" onkeydown="if(event.key===\'Enter\')runShareSearch()" autocomplete="off">' +
+    h += '<div class="mt16 searchrow"><input type="search" id="sq" placeholder="Search an album you already love" value="' + esc(shareState.query) + '" onkeydown="if(event.key===\'Enter\')runShareSearch()" autocomplete="off">' +
       '<button class="btn primary" onclick="runShareSearch()"' + (shareState.searching ? ' disabled' : '') + '>' + (shareState.searching ? 'Searching…' : 'Search') + '</button></div>';
     if (shareState.results) {
       if (!shareState.results.length) h += '<div class="note">No matches. Try adding the artist name, or type it in yourself below.</div>';
@@ -1239,7 +1239,7 @@ function shareCard(pick) {
     }
     h += '<div class="mt12"><button class="linkish" onclick="manualShare()">Can\'t find it? Type it in yourself</button></div>';
   }
-  h += '<div class="mt10"><button class="linkish" onclick="cancelShare()">' + (changing ? 'Keep my current share' : 'Never mind, just my pick') + '</button></div>';
+  h += '<div class="mt12"><button class="linkish" onclick="cancelShare()">' + (changing ? 'Keep my current share' : 'Never mind, just my pick') + '</button></div>';
   return h + '<div class="msg" id="shareMsg"></div></div>';
 }
 
@@ -1993,9 +1993,9 @@ function openProfile() {
     '<div><h2>' + esc(m) + '</h2><div class="t2">Signed in on this phone</div></div></div>';
 
   h += '<div class="fhead"><div class="ml0 section-title">Your Top 4</div><button class="linkish" onclick="openFavEdit()">' + (favsOf(m).length ? 'Edit' : 'Add') + '</button></div>' +
-    favRow(m) + '<div class="mt8" style="margin-bottom:18px"><button class="linkish" onclick="openMember(rateState.member)">See your profile the way the club does ›</button></div>';
+    favRow(m) + '<div class="mt8" style="margin-bottom:16px"><button class="linkish" onclick="openMember(rateState.member)">See your profile the way the club does ›</button></div>';
 
-  h += '<div class="mb6 eyebrow">All seasons</div><div class="tiles">' +
+  h += '<div class="mb8 eyebrow">All seasons</div><div class="tiles">' +
     '<div class="tile"><b>Albums rated</b><span>' + given.length + ' of ' + due.length + '</span></div>' +
     '<div class="tile"><b>Avg you give</b><span>' + (given.length ? fmt(avgOf(given)) : '–') + '</span></div>' +
     '<div class="tile"><b>Your picks</b><span>' + picks.length + (pickAvg != null ? ' · ' + fmt(pickAvg) + ' avg' : '') + '</span></div>' +
@@ -2004,7 +2004,7 @@ function openProfile() {
 
   h += '<div class="ml0 section-title">Your next pick</div>';
   if (pending) h += '<div class="next">' + img(pending, 'thumb') + '<div><div class="eyebrow">' + esc(fmtDate(pending.date, true)) + seasonTag(pending.date) + '</div><div class="t1">' + esc(pending.album) + '</div><div class="t2">' + esc(pending.artist) + '</div></div>' +
-    '<div class="vstack6"><button class="btn ghost" onclick="closeAlbum();startChange(' + pending.row + ')">Change</button>' +
+    '<div class="vstack"><button class="btn ghost" onclick="closeAlbum();startChange(' + pending.row + ')">Change</button>' +
     '<button class="btn danger" onclick="confirmRemove(' + pending.row + ')">Remove</button></div></div>';
   else if (slot) h += '<div class="slot next empty"><div><div class="t1">Nothing lined up yet</div><div class="t2">Your next turn is ' + esc(fmtDate(slot.date, true)) + seasonTag(slot.date) + '.</div></div>' +
     '<button class="btn gold" onclick="closeAlbum();show(\'add\')">Add album</button></div>';
@@ -2014,7 +2014,7 @@ function openProfile() {
   h += '<div class="ml0 section-title">Still to finish</div>';
   h += owed.length ? '<ul class="owe">' + owed.slice(0, 8).map(function (a) {
     return '<li><a href="#" onclick="closeAlbum();goRate(' + a.row + ');return false">' + esc(a.album) + '</a><span class="muted">' + missingFor(a, m).join(', ') + '</span></li>';
-  }).join('') + '</ul>' + (owed.length > 8 ? '<div class="mt6 t2">Plus ' + (owed.length - 8) + ' more on the Rate page.</div>' : '')
+  }).join('') + '</ul>' + (owed.length > 8 ? '<div class="mt8 t2">Plus ' + (owed.length - 8) + ' more on the Rate page.</div>' : '')
     : '<div><b>You\'re all caught up.</b></div>';
 
   h += '<button class="setlink" onclick="openSettings()">' + COG + '<span><b>Settings</b><small>Album format, motion, colors, notifications and more</small></span><i>›</i></button>';
@@ -2039,7 +2039,7 @@ function openSettings() {
     h += '<div class="sgroup"><div class="ml0 section-title">Scores before I rate</div>' + veilSeg() + '</div>';
     h += '<div class="sgroup"><div class="ml0 section-title">Notifications</div><div id="pushBox">' + pushBox() + '</div></div>';
   }
-  h += '<div class="mt18 actions"><button class="btn ghost" onclick="signOut()">Sign out</button></div>';
+  h += '<div class="mt16 actions"><button class="btn ghost" onclick="signOut()">Sign out</button></div>';
   var sc = document.getElementById('scrim'), was = sc.classList.contains('on'), y = sc.scrollTop;
   document.getElementById('modal').innerHTML = h;
   openScrim();
@@ -2291,9 +2291,9 @@ function openMember(m) {
   h += '<div class="fhead"><div class="ml0 section-title">' + (own ? 'Your' : esc(m) + '\'s') + ' Top 4</div>' +
     (own ? '<button class="linkish" onclick="openFavEdit()">' + (favs.length ? 'Edit' : 'Add') + '</button>' : '') + '</div>';
   if (!favs.length && !own) h += '<div class="favs-none">' + esc(m) + ' hasn\'t picked a Top 4 yet.</div>';
-  else h += favRow(m) + (own && !favs.length ? '<div class="mt6 t2">Pin your four favorite albums of all time. Everyone in the club sees them here.</div>' : '');
+  else h += favRow(m) + (own && !favs.length ? '<div class="mt8 t2">Pin your four favorite albums of all time. Everyone in the club sees them here.</div>' : '');
 
-  h += '<div class="mt14 tiles mtiles">' +
+  h += '<div class="mt16 tiles mtiles">' +
     '<div class="tile"><b>Picks avg</b><span>' + (pickAvg == null ? '–' : fmt(pickAvg)) + '</span></div>' +
     '<div class="tile"><b>Avg they give</b><span>' + (given.length ? fmt(avgOf(given)) : '–') + '</span></div>' +
     '<div class="tile"><b>Taste twin</b><span>' + (twin ? esc(twin.a === m ? twin.b : twin.a) : '–') + '</span></div></div>';
@@ -2307,7 +2307,7 @@ function openMember(m) {
       '<span class="t1">' + esc(a.album) + '</span><span class="t2">' + (soon ? 'Coming ' + esc(fmtDate(a.date)) : a.avg == null || veiled(a) ? esc(a.season) : fmt(a.avg) + ' avg') + '</span></button>';
   }).join('') + '</div>';
   h += memberMore(m);
-  if (own) h += '<div class="mt14"><button class="linkish" onclick="openSettings()">Settings ›</button></div>';
+  if (own) h += '<div class="mt16"><button class="linkish" onclick="openSettings()">Settings ›</button></div>';
   document.getElementById('modal').innerHTML = h;
   var sc = document.getElementById('scrim'), was = sc.classList.contains('on');
   openScrim();
@@ -2320,8 +2320,8 @@ function openFavEdit() {
   memberOpen = null;
   var list = favsOf(me), full = list.length >= FAV_MAX;
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button><div class="pr40"><div class="eyebrow">Your profile</div>' +
-    '<h2 class="mt4 mb6">Top 4 albums</h2><div class="t2">Your four favorites from the albums the club has rated. Everyone in the club sees these on your profile.</div></div>';
-  h += '<div class="mt14 fedit">';
+    '<h2 class="mt4 mb8">Top 4 albums</h2><div class="t2">Your four favorites from the albums the club has rated. Everyone in the club sees these on your profile.</div></div>';
+  h += '<div class="mt16 fedit">';
   for (var i = 0; i < FAV_MAX; i++) {
     var f = list[i];
     if (!f) { h += '<div class="fe empty"><span class="fslot empty"><span>' + (i + 1) + '</span></span></div>'; continue; }
@@ -2334,9 +2334,9 @@ function openFavEdit() {
       '</div></div>';
   }
   h += '</div>';
-  if (full) h += '<div class="mt10 t2">All four spots are filled. Remove one to add something else.</div>';
+  if (full) h += '<div class="mt12 t2">All four spots are filled. Remove one to add something else.</div>';
   else {
-    h += '<div class="mt14 searchrow"><input type="search" id="favQ" placeholder="Search albums the club has rated" value="' + esc(favState.query) + '" oninput="favFilter(this.value)" autocomplete="off"></div>' +
+    h += '<div class="mt16 searchrow"><input type="search" id="favQ" placeholder="Search albums the club has rated" value="' + esc(favState.query) + '" oninput="favFilter(this.value)" autocomplete="off"></div>' +
       '<div id="favRes">' + favResults() + '</div>';
   }
   h += '<div class="msg" id="favMsg"></div><div class="mt16 actions"><button class="btn gold" onclick="favDone()">Done</button></div>';
@@ -2772,7 +2772,7 @@ function veilSeg() {
   var on = veilOn();
   return '<div class="seg" id="veilSeg"><button data-v="on" class="' + (on ? 'on' : '') + '" onclick="setVeil(true)">Hidden</button>' +
     '<button data-v="off" class="' + (on ? '' : 'on') + '" onclick="setVeil(false)">Shown</button></div>' +
-    '<div class="mt6 t2">Hidden keeps everyone else\'s scores, comments and song picks out of sight until you\'ve rated an album.</div>';
+    '<div class="mt8 t2">Hidden keeps everyone else\'s scores, comments and song picks out of sight until you\'ve rated an album.</div>';
 }
 function veilBox(a) {
   return '<div class="veil"><span class="lk" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>' +
