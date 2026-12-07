@@ -476,7 +476,7 @@ function openSong(a, song, p) {
   if (known) { window.open(known, '_blank', 'noopener'); return; }
   var w = null;
   try { w = window.open('', '_blank'); } catch (e) {}
-  if (w) { try { w.document.title = 'Finding ' + song + '…'; w.document.body.style.cssText = 'font:16px Roboto,Arial,sans-serif;padding:24px;color:#6C5C9D'; w.document.body.textContent = 'Finding ' + song + ' on ' + PLATFORMS[p] + '…'; } catch (e) {} }
+  if (w) { try { w.document.title = 'Finding ' + song + '…'; w.document.body.style.cssText = 'font:16px -apple-system,BlinkMacSystemFont,Roboto,system-ui,sans-serif;padding:24px;color:#6C5C9D'; w.document.body.textContent = 'Finding ' + song + ' on ' + PLATFORMS[p] + '…'; } catch (e) {} }
   else toast('Finding ' + song + '…');
   loadSongLinks(a, p, [song]).then(function () {
     var u = songUrl(a, song, p) || songSearchUrl(a, song, p);

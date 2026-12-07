@@ -30,7 +30,8 @@
   /* album colors (app.js buildAlbumTheme) add html.albumtheme plus a <style id=albumTheme> that overrides the purples above */
   html.theming, html.theming * { transition: background-color .3s ease, color .3s ease, border-color .3s ease !important; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Roboto, Arial, sans-serif; background: var(--canvas); color: var(--ink); }
+  /* the phone's own font: San Francisco on iPhone, Roboto on Android. Nothing to download, so text never jumps when a font arrives. */
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", system-ui, sans-serif; background: var(--canvas); color: var(--ink); }
   button { font-family: inherit; }
   html { background: var(--bar); }
   body { min-height: 100vh; -webkit-tap-highlight-color: transparent; }
