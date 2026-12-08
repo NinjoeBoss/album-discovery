@@ -3339,9 +3339,9 @@ function flowWire(stage) {
 }
 /* ---- previews ----
  * Hold the middle cover (or tap a song on its tracklist) to hear Apple's 30 second clip. It keeps playing until
- * you move to another album, tap the player at the bottom, or close Cover Flow. The song: the club's most loved
- * favorite on that album, else the first track. */
-var FLOW_PV = {}, FLOW_AU = null, flowAuOK = false;
+ * you move to another album, tap the player at the bottom, or close Cover Flow. The song: a random track from
+ * the album (never the same one twice in a row), or the song tapped on the tracklist. */
+var FLOW_PV = {}, FLOW_LAST = {}, FLOW_AU = null, flowAuOK = false;
 var FLOW_SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 function flowNorm(s) { return String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function flowAudio() {
@@ -3379,14 +3379,12 @@ function flowPreview(i, song, hold) {
     var pick = null;
     if (song) pick = by[flowNorm(song)] || null;
     else {
-      var best = 0;
-      D.members.forEach(function (m) {
-        var s = a.fav && a.fav[m], x = s && by[flowNorm(s)]; if (!x) return;
-        var n = D.members.filter(function (o) { return a.fav[o] && flowNorm(a.fav[o]) === flowNorm(s); }).length;
-        if (n > best) { best = n; pick = x; }
-      });
-      if (!pick) pick = list[0] || null;
+      // A random song with a clip, never the one this album played last time.
+      var last = FLOW_LAST[a.row], pool = list.filter(function (x) { return x && x.url && x.name !== last; });
+      if (!pool.length) pool = list.filter(function (x) { return x && x.url; });
+      pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
     }
+    if (pick) FLOW_LAST[a.row] = pick.name;
     if (!pick) return flowNone(pv);
     pv.song = pick.name; pv.url = pick.url;
     var au = flowAudio();
