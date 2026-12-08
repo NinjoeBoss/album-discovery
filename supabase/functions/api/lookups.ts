@@ -78,6 +78,47 @@ const big = (u: string) => u.replace("100x100bb", "600x600bb");
 const baseTitle = (name: string) =>
   norm(String(name || "").replace(/\s-\s(Single|EP)$/i, "").replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").replace(/\s-\s.*$/, ""));
 
+/** Does an album title carry every word that was searched (or the search carry the whole title)? */
+function titleHit(name: unknown, q: string) {
+  const b = baseTitle(String(name || "")), n = norm(name);
+  if (!n) return false;
+  const words = q.split(" ").filter(Boolean);
+  return words.every((w) => n.includes(w)) || (b.length >= 3 && q.includes(b));
+}
+
+/** Albums named by Apple's song index (each song lists its album), for albums the album index misses. */
+async function albumsFromSongs(query: string, q: string): Promise<Item[]> {
+  try {
+    const songs = (await itunes(`search?entity=song&limit=50&country=us&term=${encodeURIComponent(query)}`)).results || [];
+    const out: Item[] = [], seen = new Set<number>();
+    for (const s of songs) {
+      if (!s.collectionId || seen.has(s.collectionId) || !titleHit(s.collectionName, q)) continue;
+      seen.add(s.collectionId);
+      out.push({
+        wrapperType: "collection", collectionId: s.collectionId, collectionName: s.collectionName,
+        artistId: s.artistId, artistName: s.collectionArtistName || s.artistName, releaseDate: s.releaseDate,
+        artworkUrl100: s.artworkUrl100, trackCount: s.trackCount, collectionExplicitness: s.collectionExplicitness,
+      });
+    }
+    // Explicit copy before the clean one, like everywhere else.
+    return out.sort((x, y) => explicitBonus(y) - explicitBonus(x));
+  } catch { return []; }
+}
+
+/** Spotify's album search, shaped like Apple's results (no Apple id, so song lists come from the usual lookup). */
+async function spotifyAlbumSearch(query: string): Promise<Item[]> {
+  if (!spotifyReady()) return [];
+  try {
+    const list = ((await spotify(`search?type=album&limit=20&market=US&q=${encodeURIComponent(query)}`)).albums || {}).items || [];
+    return list.filter((a: Item) => a && a.name).map((a: Item) => ({
+      wrapperType: "collection", collectionId: 0, collectionName: a.album_type === "single" ? a.name + " - Single" : a.name,
+      artistName: (a.artists || []).map((x: Item) => x.name).filter(Boolean).join(" & "),
+      releaseDate: a.release_date || "", trackCount: a.total_tracks || 0,
+      spotifyCover: ((a.images || [])[0] || {}).url || "",
+    }));
+  } catch { return []; }
+}
+
 export async function searchAlbums(query: string) {
   query = String(query || "").trim();
   if (query.length < 2) return [];
@@ -113,6 +154,28 @@ export async function searchAlbums(query: string) {
     items = [...items, ...extra];
   } catch { /* keep the plain results */ }
 
+  // Apple's album index sometimes leaves out albums that are in the store (Midnight Marauders by
+  // A Tribe Called Quest never came back). When nothing found carries the searched title, look
+  // through Apple's song index (every song names its album) and then Spotify's album search.
+  if (q && !items.some((it) => titleHit(it.collectionName, q))) {
+    const have = new Set(items.map((it) => norm(it.collectionName) + "|" + norm(it.artistName)));
+    const found: Item[] = [];
+    const add = (list: Item[]) => {
+      for (const it of list) {
+        const k = norm(it.collectionName) + "|" + norm(it.artistName);
+        if (!it.collectionName || have.has(k)) continue;
+        have.add(k);
+        found.push(it);
+      }
+    };
+    const [fromSongs, fromSpotify] = await Promise.all([albumsFromSongs(query, q), spotifyAlbumSearch(query)]);
+    add(fromSongs);
+    // Spotify only fills in what Apple still doesn't have (its covers and links work the same in the app).
+    add(fromSongs.some((it) => titleHit(it.collectionName, q)) ? fromSpotify.filter((it) => titleHit(it.collectionName, q)) : fromSpotify);
+    // Put them first: Apple's 50 near misses would otherwise push them past the 20 shown.
+    items = [...found, ...items];
+  }
+
   const seen = new Set<string>(), out: (Item & { _base: string; _i: number })[] = [];
   items.forEach((it, i) => {
     if (!it.collectionName) return;
@@ -124,7 +187,7 @@ export async function searchAlbums(query: string) {
     seen.add(key);
     out.push({
       album: name, artist: String(it.artistName || ""), year: String(it.releaseDate || "").slice(0, 4),
-      cover: it.artworkUrl100 ? big(it.artworkUrl100) : "", tracks: it.trackCount || 0, kind, id: Number(it.collectionId) || 0,
+      cover: it.artworkUrl100 ? big(it.artworkUrl100) : String(it.spotifyCover || ""), tracks: it.trackCount || 0, kind, id: Number(it.collectionId) || 0,
       _base: baseTitle(raw) + "|" + norm(it.artistName), _i: i,
     });
   });

@@ -62,6 +62,7 @@ jobs:
           for f in supabase/migrations/*.sql; do docker exec -i pg psql -U postgres -d club -v ON_ERROR_STOP=1 -q < "$f"; done
           CLUB_TEST=1 FORCE_IMPORT=yes DB_URL=postgres://postgres@localhost:5499/club deno test -A supabase/tests/api_test.ts
           deno test -A supabase/tests/lookups_test.ts
+          deno test -A supabase/tests/search_test.ts
 
       - name: Database changes
         run: |
