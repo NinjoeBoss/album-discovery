@@ -450,11 +450,15 @@
   .gcard.m1 { outline: 4px solid var(--medal-gold-edge); } .gcard.m2 { outline: 4px solid var(--medal-silver-edge); } .gcard.m3 { outline: 4px solid var(--medal-bronze-edge); }
 
   /* modal */
-  .scrim { position: fixed; inset: 0; background: var(--scrim); display: none; align-items: flex-start; justify-content: center;
+  .scrim { position: fixed; inset: 0; background: transparent; display: none; align-items: flex-start; justify-content: center;
     padding: max(32px, calc(env(safe-area-inset-top) + 16px)) 12px 0; /* bottom gap is the popup's margin, so the pinned Rate bar sits right at the screen's edge */
     overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; z-index: 20; }
   body.locked { overflow: hidden; }
   .scrim.on { display: flex; }
+  /* the dim behind a popup is its own layer: swiping a popup away fades it with opacity (runs at the screen's full refresh rate)
+     instead of repainting a background color every frame. --dim is set by the swipe code. */
+  .scrim::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--scrim); opacity: var(--dim, 1);
+    transition: opacity var(--dimT, 0s) ease; }
   .modal { background: var(--card); border-radius: var(--r-lg); max-width: 620px; width: 100%; padding: 16px; position: relative; margin-bottom: max(32px, calc(env(safe-area-inset-bottom) + 16px)); }
   /* album popup: Rate button stays on screen at the bottom while you scroll */
   .rate-dock { position: sticky; bottom: 0; z-index: 2; margin: 16px -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -716,8 +720,8 @@
   @keyframes fadeOut { to { opacity: 0; } }
   @keyframes sheetUp { from { opacity: 0; transform: translateY(48px) scale(.97); } }
   @keyframes sheetDown { to { opacity: 0; transform: translateY(36px) scale(.98); } }
-  @keyframes sheetUpRound { from { opacity: 0; transform: translateY(48px) scale(.97); border-radius: var(--sheet-r); } }
-  @keyframes sheetDownRound { to { opacity: 0; transform: translateY(36px) scale(.98); border-radius: var(--sheet-r); } }
+  @keyframes sheetRoundIn { from { border-radius: var(--sheet-r); } }
+  @keyframes sheetRoundOut { to { border-radius: var(--sheet-r); } }
   @keyframes coverIn { from { opacity: 0; transform: scale(.82) rotate(-5deg); } }
   @keyframes slideOut { from { transform: translateX(0) rotate(-40deg); } }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -740,8 +744,9 @@
     .scrim.on .modal { animation: sheetUp .45s cubic-bezier(.2,.9,.3,1.08) backwards; }
     .scrim.closing { animation: fadeOut .22s ease forwards; }
     .scrim.closing .modal { animation: sheetDown .22s ease-in forwards; }
-    .scrim.albumview.on .modal { animation-name: sheetUpRound; }
-    .scrim.albumview.closing .modal { animation-name: sheetDownRound; }
+    /* the slide and fade keep their own animation (compositor, full refresh rate); the corner rounding runs beside it */
+    .scrim.albumview.on .modal { animation: sheetUp .45s cubic-bezier(.2,.9,.3,1.08) backwards, sheetRoundIn .45s cubic-bezier(.2,.9,.3,1.08) backwards; }
+    .scrim.albumview.closing .modal { animation: sheetDown .22s ease-in forwards, sheetRoundOut .22s ease-in forwards; }
     .scrim.on .disc .cover { animation: coverIn .5s cubic-bezier(.2,.9,.3,1.15) .08s backwards; }
     .scrim.on .vinyl { animation: slideOut .8s cubic-bezier(.2,.8,.2,1) .28s backwards; }
     .rec { animation: spin 2.6s linear infinite; }
@@ -1348,6 +1353,25 @@
   .aart .ablur { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: var(--ab);
     -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); background: color-mix(in srgb, var(--abg) 18%, transparent); }
   .aart.inset .ablur { display: none; }
+  /* Where the browser can tie animations to scrolling (Safari 26+, Chrome), the art drift, art blur, solid bar and title
+     run as scroll-driven animations. They move in step with the scroll on the phone's animation thread, at the screen's
+     full refresh rate (120Hz on ProMotion iPhones), instead of being set from JavaScript once per frame.
+     albumLayout() measures where each one starts and ends (--abr, --p0, --p1, --t0, --t1, in px of scroll) only when the
+     page's layout changes. Animations off (html.nomotion) turns these off, and the JavaScript fallback takes over. */
+  @supports (animation-timeline: scroll()) {
+    .scrim.albumview { scroll-timeline: --sheet block; }
+    .scrim.albumview.sda .abar::before { animation: abarSolid linear both; animation-timeline: --sheet; animation-range: var(--p0, 300px) var(--p1, 390px); }
+    .scrim.albumview.sda .abt { animation: abarTitle linear both; animation-timeline: --sheet; animation-range: var(--t0, 420px) var(--t1, 446px); }
+    @media (prefers-reduced-motion: no-preference) {
+      .scrim.albumview.sda .aart:not(.inset) > .cover, .scrim.albumview.sda .aart:not(.inset) > .mov {
+        animation: artDrift linear both; animation-timeline: --sheet; animation-range: 0px 2000px; }
+      .scrim.albumview.sda .aart .ablur { animation: artBlur linear both; animation-timeline: --sheet; animation-range: 0px var(--abr, 215px); }
+    }
+  }
+  @keyframes abarSolid { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes abarTitle { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes artDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 800px, 0); } } /* 0.4x the scroll */
+  @keyframes artBlur { from { opacity: 0; } to { opacity: 1; } }
   .scrim.albumview .rate-dock { margin: 16px calc(var(--gut) * -1) calc(var(--gut) * -1); padding-left: var(--gut); padding-right: var(--gut); border-radius: 0;
     background: var(--abg); }
   /* wider screens: the same page as a sheet with rounded corners */

@@ -2444,7 +2444,7 @@ function openScrim(isAlbum) {
   if (!isAlbum) { m.classList.remove('glowing'); m.style.minHeight = ''; }
   s.classList.add('on');
   s.scrollTop = 0;
-  if (isAlbum) albumScroll();
+  if (isAlbum) { albumLayout(); albumScroll(); } else s.classList.remove('sda');
   document.body.classList.add('locked');
   popupOpen = true; syncBack();
 }
@@ -2473,15 +2473,44 @@ document.getElementById('scrim').addEventListener('click', function (e) { if (e.
  * blurs as it goes; when the title reaches the bar, the bar turns solid in the album's color and the title
  * moves into it. Scroll back up and it all unwinds. Animations off: the bar still works, the art just scrolls.
  * Sets on the popup: --ay (how far the art lags), --ab (art blur), --p (bar solid), --t (title in the bar). */
-var abarRaf = 0;
+var abarRaf = 0, abarSolidAt = Infinity;
+/* Browsers that tie CSS animations to scrolling (Safari 26+, Chrome) run the art drift, blur, solid bar and title on
+ * their animation thread, in step with the scroll at the screen's full refresh rate. JavaScript then only measures
+ * where each effect starts and ends, when the layout changes, instead of on every scroll frame. */
+var SDA_OK = !!(window.CSS && CSS.supports && CSS.supports('animation-timeline: scroll()') && CSS.supports('scroll-timeline: --a block'));
+function albumSda() { return SDA_OK && !calm(); }
+/* Measures the album page once: the short page height, and (scroll-driven mode) the scroll spots where each effect runs. */
+function albumLayout() {
+  var s = document.getElementById('scrim');
+  if (!s.classList.contains('albumview') || !s.classList.contains('on')) { s.classList.remove('sda'); return; }
+  var m = document.getElementById('modal'), bar = m.querySelector('.abar'), h2 = m.querySelector('.mhead h2'), art = m.querySelector('.aart');
+  if (!bar || !h2) { s.classList.remove('sda'); return; }
+  // A short page (few ratings) still scrolls far enough for the title to tuck up into the bar, like Apple's.
+  var mh = h2.parentNode, need = Math.ceil(mh.offsetTop + h2.offsetTop + h2.offsetHeight + 16 - bar.offsetHeight + s.clientHeight);
+  if (Math.abs((parseFloat(m.style.minHeight) || 0) - need) > 1) m.style.minHeight = need + 'px';
+  var sda = albumSda();
+  s.classList.toggle('sda', sda);
+  if (!sda) { abarSolidAt = Infinity; return; }
+  // Layout positions, not on-screen boxes: the page may still be sliding up (transformed) when this runs.
+  // The bar sticks to the top (below the popup's top padding on wide screens), so the title's distance below it is
+  // its spot in the page - scroll - padding - bar height.
+  var top = m.offsetTop + mh.offsetTop + h2.offsetTop - (parseFloat(getComputedStyle(s).paddingTop) || 0), bh = bar.offsetHeight, hh = h2.offsetHeight;
+  var p1 = top - bh, p0 = p1 - 90, t0 = p1 + hh * 0.35, abr = art ? art.offsetHeight * 0.55 : 215;
+  m.style.setProperty('--p0', Math.round(p0) + 'px'); m.style.setProperty('--p1', Math.round(p1) + 'px');
+  m.style.setProperty('--t0', Math.round(t0) + 'px'); m.style.setProperty('--t1', Math.round(t0 + 26) + 'px');
+  m.style.setProperty('--abr', Math.max(1, Math.round(abr)) + 'px');
+  abarSolidAt = p0 + 90 * 0.55;
+  bar.classList.toggle('solid', s.scrollTop > abarSolidAt);
+}
 function albumScroll() {
   abarRaf = 0;
   var s = document.getElementById('scrim');
   if (!s.classList.contains('albumview') || !s.classList.contains('on')) return;
-  var m = document.getElementById('modal'), bar = m.querySelector('.abar'), h2 = m.querySelector('.mhead h2'), art = m.querySelector('.aart');
+  var m = document.getElementById('modal'), bar = m.querySelector('.abar');
+  if (s.classList.contains('sda')) { if (bar) bar.classList.toggle('solid', s.scrollTop > abarSolidAt); return; } // the rest moves by itself
+  var h2 = m.querySelector('.mhead h2'), art = m.querySelector('.aart');
   if (!bar || !h2) return;
   var clamp = function (v) { return v < 0 ? 0 : v > 1 ? 1 : v; };
-  // A short page (few ratings) still scrolls far enough for the title to tuck up into the bar, like Apple's.
   var mh = h2.parentNode, need = Math.ceil(mh.offsetTop + h2.offsetTop + h2.offsetHeight + 16 - bar.offsetHeight + s.clientHeight);
   if (Math.abs((parseFloat(m.style.minHeight) || 0) - need) > 1) m.style.minHeight = need + 'px';
   var y = Math.max(0, s.scrollTop), still = calm();
@@ -2497,8 +2526,11 @@ function albumScroll() {
 (function () {
   var s = document.getElementById('scrim');
   var tick = function () { if (!abarRaf) abarRaf = requestAnimationFrame(albumScroll); };
+  var relayout = 0, later = function () { if (!relayout) relayout = requestAnimationFrame(function () { relayout = 0; albumLayout(); albumScroll(); }); };
   s.addEventListener('scroll', tick, { passive: true });
-  window.addEventListener('resize', tick);
+  window.addEventListener('resize', later);
+  // the page's height changes (art, fonts, ratings loading): measure the scroll spots again
+  if (window.ResizeObserver) new ResizeObserver(later).observe(document.getElementById('modal'));
 })();
 
 /* ---------- swipe a popup away ----------
@@ -2519,10 +2551,10 @@ function albumScroll() {
     var dy = Math.max(0, t.dy), H = window.innerHeight;
     m.style.transform = 'translateY(' + dy + 'px)';
     if (t.r) m.style.borderRadius = (t.r * Math.min(1, dy / 36)).toFixed(1) + 'px'; // corners round off over the first bit of the pull
-    s.style.backgroundColor = 'rgba(30,27,46,' + (0.6 * Math.max(0, 1 - dy / (H * 0.8))).toFixed(3) + ')';
+    s.style.setProperty('--dim', Math.max(0, 1 - dy / (H * 0.8)).toFixed(3)); // the dim layer's opacity (compositor only)
   }
   function reset() {
-    m.style.transition = m.style.transform = m.style.borderRadius = s.style.transition = s.style.backgroundColor = '';
+    m.style.transition = m.style.transform = m.style.borderRadius = ''; s.style.removeProperty('--dim'); s.style.removeProperty('--dimT');
     s.classList.remove('dragging');
   }
   s.addEventListener('touchstart', function (e) {
@@ -2545,7 +2577,7 @@ function albumScroll() {
       var cs = getComputedStyle(m), r = parseFloat(cs.getPropertyValue('--sheet-r')) || 0;
       t.r = r > (parseFloat(cs.borderTopLeftRadius) || 0) ? r : 0;
       s.classList.add('dragging');
-      m.style.transition = s.style.transition = 'none';
+      m.style.transition = 'none'; s.style.setProperty('--dimT', '0s');
     }
     if (e.cancelable) e.preventDefault(); // the popup moves instead of the page rubber-banding
     t.dy = dy;
@@ -2566,17 +2598,17 @@ function albumScroll() {
       // off it goes: keep sliding down from where the finger left it, then close for real
       var ms = calm() ? 0 : Math.round(Math.max(140, Math.min(320, (H - dy) / Math.max(v, 1.6))));
       m.style.transition = 'transform ' + ms + 'ms cubic-bezier(.3,.6,.4,1)';
-      s.style.transition = 'background-color ' + ms + 'ms ease';
+      s.style.setProperty('--dimT', ms + 'ms');
       m.style.transform = 'translateY(' + (H + 40) + 'px)';
       if (r) m.style.borderRadius = r + 'px'; // stays rounded as it slides away
-      s.style.backgroundColor = 'rgba(30,27,46,0)';
+      s.style.setProperty('--dim', '0');
       closeAlbum(ms);
       setTimeout(reset, ms + 30);
     } else {
       // not far enough: spring back up
       m.style.transition = 'transform .32s cubic-bezier(.2,.9,.3,1.15), border-radius .26s ease';
-      s.style.transition = 'background-color .32s ease';
-      m.style.transform = 'translateY(0)'; s.style.backgroundColor = '';
+      s.style.setProperty('--dimT', '.32s');
+      m.style.transform = 'translateY(0)'; s.style.setProperty('--dim', '1');
       if (r) m.style.borderRadius = '0px'; // squares back up as it settles
       setTimeout(function () { if (!t) reset(); }, 340);
     }
@@ -2731,14 +2763,15 @@ function confetti(from) {
     P.push({ x: ox + (Math.random() - .5) * 40, y: oy, vx: (Math.random() - .5) * 13, vy: -(Math.random() * 13 + 6),
       r: Math.random() * 6 + 5, a: Math.random() * 6.28, va: (Math.random() - .5) * .35, c: cols[i % cols.length], round: Math.random() < .3 });
   }
-  var t0 = null;
+  var t0 = null, tl = null;
   requestAnimationFrame(function f(t) {
-    if (t0 === null) t0 = t;
-    var e = t - t0;
+    if (t0 === null) t0 = tl = t;
+    var e = t - t0, k = Math.min(3, (t - tl) / (1000 / 60)); tl = t; // k: this frame's length in 60Hz frames
+    var dv = Math.pow(.985, k), dw = Math.pow(.995, k);
     x.clearRect(0, 0, W, H);
     x.globalAlpha = Math.max(0, 1 - Math.max(0, e - 1400) / 600);
     P.forEach(function (p) {
-      p.vy += .33; p.vx *= .985; p.vy *= .995; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      p.vy += .33 * k; p.vx *= dv; p.vy *= dw; p.x += p.vx * k; p.y += p.vy * k; p.a += p.va * k;
       x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c;
       if (p.round) { x.beginPath(); x.arc(0, 0, p.r / 2.4, 0, 6.28); x.fill(); }
       else x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2 * (0.6 + Math.abs(Math.sin(p.a * 2))));
