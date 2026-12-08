@@ -716,6 +716,8 @@
   @keyframes fadeOut { to { opacity: 0; } }
   @keyframes sheetUp { from { opacity: 0; transform: translateY(48px) scale(.97); } }
   @keyframes sheetDown { to { opacity: 0; transform: translateY(36px) scale(.98); } }
+  @keyframes sheetUpRound { from { opacity: 0; transform: translateY(48px) scale(.97); border-radius: var(--sheet-r); } }
+  @keyframes sheetDownRound { to { opacity: 0; transform: translateY(36px) scale(.98); border-radius: var(--sheet-r); } }
   @keyframes coverIn { from { opacity: 0; transform: scale(.82) rotate(-5deg); } }
   @keyframes slideOut { from { transform: translateX(0) rotate(-40deg); } }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -738,6 +740,8 @@
     .scrim.on .modal { animation: sheetUp .45s cubic-bezier(.2,.9,.3,1.08) backwards; }
     .scrim.closing { animation: fadeOut .22s ease forwards; }
     .scrim.closing .modal { animation: sheetDown .22s ease-in forwards; }
+    .scrim.albumview.on .modal { animation-name: sheetUpRound; }
+    .scrim.albumview.closing .modal { animation-name: sheetDownRound; }
     .scrim.on .disc .cover { animation: coverIn .5s cubic-bezier(.2,.9,.3,1.15) .08s backwards; }
     .scrim.on .vinyl { animation: slideOut .8s cubic-bezier(.2,.8,.2,1) .28s backwards; }
     .rec { animation: spin 2.6s linear infinite; }
@@ -1257,6 +1261,10 @@
     max-width: 620px; margin: 0 auto; padding: 0 var(--gut) var(--gut); border-radius: 0; min-height: 100vh; min-height: 100dvh; box-shadow: none;
     background: var(--abg); transition: background .6s ease; }
   .scrim.albumview .modal::before { display: none; }
+  /* Like Apple Music's Now Playing: square at rest, but the corners round off to the phone's screen curve
+     while the page slides (open, close, or pulled down). The swipe sets the radius as you drag. */
+  .scrim.albumview .modal { --sheet-r: 40px; overflow: clip; }
+  .scrim.albumview.dragging .modal { box-shadow: 0 -10px 40px rgb(0 0 0 / .35); will-change: transform; }
   .aart { position: relative; display: block; margin: 0 calc(var(--gut) * -1); aspect-ratio: 1; overflow: hidden; background: var(--abg); isolation: isolate; }
   .aart.tall { aspect-ratio: 3 / 4; }
   .aart .cover { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 0; box-shadow: none; margin: 0; max-width: none; }
@@ -1345,7 +1353,7 @@
   /* wider screens: the same page as a sheet with rounded corners */
   @media (min-width: 621px) {
     .scrim.albumview { padding-top: 32px; }
-    .scrim.albumview .modal { --gut: 16px; min-height: 0; border-radius: var(--r-lg); margin-bottom: 32px; overflow: clip; }
+    .scrim.albumview .modal { --gut: 16px; --sheet-r: var(--r-lg); min-height: 0; border-radius: var(--r-lg); margin-bottom: 32px; overflow: clip; }
     .scrim.albumview .abar { --bh: 60px; padding-top: 0; }
   }
   /* no slow zoom on the big cover: every album's art shows at the same size */

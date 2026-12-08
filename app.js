@@ -2518,10 +2518,11 @@ function albumScroll() {
     raf = 0; if (!t) return;
     var dy = Math.max(0, t.dy), H = window.innerHeight;
     m.style.transform = 'translateY(' + dy + 'px)';
+    if (t.r) m.style.borderRadius = (t.r * Math.min(1, dy / 36)).toFixed(1) + 'px'; // corners round off over the first bit of the pull
     s.style.backgroundColor = 'rgba(30,27,46,' + (0.6 * Math.max(0, 1 - dy / (H * 0.8))).toFixed(3) + ')';
   }
   function reset() {
-    m.style.transition = m.style.transform = s.style.transition = s.style.backgroundColor = '';
+    m.style.transition = m.style.transform = m.style.borderRadius = s.style.transition = s.style.backgroundColor = '';
     s.classList.remove('dragging');
   }
   s.addEventListener('touchstart', function (e) {
@@ -2540,6 +2541,9 @@ function albumScroll() {
       // only a downward, mostly vertical pull from the very top grabs the popup
       if (dy <= 0 || Math.abs(dx) > dy || s.scrollTop > 0 || e.cancelable === false) { t = null; return; }
       t.mode = 'y'; t.y0 = p.clientY - 8; dy = p.clientY - t.y0;
+      // a full screen page (square corners) rounds its corners to the screen's curve while it's pulled, like Apple Music
+      var cs = getComputedStyle(m), r = parseFloat(cs.getPropertyValue('--sheet-r')) || 0;
+      t.r = r > (parseFloat(cs.borderTopLeftRadius) || 0) ? r : 0;
       s.classList.add('dragging');
       m.style.transition = s.style.transition = 'none';
     }
@@ -2557,21 +2561,23 @@ function albumScroll() {
     if (!t) return;
     if (t.mode !== 'y') { t = null; return; }
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    var dy = Math.max(0, t.dy), v = speed(), H = window.innerHeight; t = null;
+    var dy = Math.max(0, t.dy), v = speed(), H = window.innerHeight, r = t.r; t = null;
     if (dy > Math.min(160, H * 0.3) || (v > 0.5 && dy > 30)) {
       // off it goes: keep sliding down from where the finger left it, then close for real
       var ms = calm() ? 0 : Math.round(Math.max(140, Math.min(320, (H - dy) / Math.max(v, 1.6))));
       m.style.transition = 'transform ' + ms + 'ms cubic-bezier(.3,.6,.4,1)';
       s.style.transition = 'background-color ' + ms + 'ms ease';
       m.style.transform = 'translateY(' + (H + 40) + 'px)';
+      if (r) m.style.borderRadius = r + 'px'; // stays rounded as it slides away
       s.style.backgroundColor = 'rgba(30,27,46,0)';
       closeAlbum(ms);
       setTimeout(reset, ms + 30);
     } else {
       // not far enough: spring back up
-      m.style.transition = 'transform .32s cubic-bezier(.2,.9,.3,1.15)';
+      m.style.transition = 'transform .32s cubic-bezier(.2,.9,.3,1.15), border-radius .26s ease';
       s.style.transition = 'background-color .32s ease';
       m.style.transform = 'translateY(0)'; s.style.backgroundColor = '';
+      if (r) m.style.borderRadius = '0px'; // squares back up as it settles
       setTimeout(function () { if (!t) reset(); }, 340);
     }
   }
