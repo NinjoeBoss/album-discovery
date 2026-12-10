@@ -1,0 +1,26 @@
+name: Motion probe (temporary)
+on:
+  pull_request:
+    paths: ['.github/workflows/motion-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests m3u8
+      - run: |
+          cd supabase/scripts && python - <<'PY'
+          import json, motion, time
+          a = motion.Apple()
+          for cc in ("us", "gb", "ca", "au", "jp", "de"):
+              try:
+                  res = a.search(cc, "Continuum John Mayer")
+              except Exception as e:
+                  print(cc, "search failed", e); continue
+              for r in res[:12]:
+                  at = r.get("attributes") or {}
+                  if "mayer" not in (at.get("artistName") or "").lower(): continue
+                  e = a.album(cc, r["id"]); time.sleep(2)
+                  ev = ((e or {}).get("attributes") or {}).get("editorialVideo") or {}
+                  print(cc, r["id"], at.get("name"), "|", at.get("artistName"), "| video keys:", {k: bool((v or {}).get("video")) for k, v in ev.items()})
+          PY
