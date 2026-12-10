@@ -42,7 +42,7 @@ jobs:
         run: |
           python supabase/scripts/motion.py --test https://music.apple.com/us/album/spooky/311187779 \
             https://music.apple.com/us/album/the-mollusk/300959969 "search:Moon Safari Air" \
-            "search:folklore Taylor Swift" "search:Swimming Mac Miller"
+            "search:folklore Taylor Swift" "search:Swimming Mac Miller" "search:Continuum John Mayer"
       - name: Preview sheet in the log (base64 JPEG between the markers)
         run: |
           # Apple's tall cut as it comes, then lined up (-fit) or our own (-ours): the art should sit on the bottom edge
