@@ -63,6 +63,16 @@ Deno.test("when Apple has none of it, Spotify's copy is used (with its cover)", 
     "Spotify copy not used: " + JSON.stringify(first));
 });
 
+Deno.test("only an instrumentals or tribute copy found: the real album is still looked for, and comes first", async () => {
+  albumHits = [{ wrapperType: "collection", collectionId: 111, collectionName: "Midnight Marauders (Instrumentals)", artistName: TRIBE,
+    artistId: 1587965, artworkUrl100: cover(3), trackCount: 14, releaseDate: "2006-01-01" }];
+  songHits = [song("Award Tour", "explicit")];
+  spotifyAlbums = [];
+  const list = await searchAlbums("midnight marauders");
+  assert(list[0].id === 265670545, "real album not first: " + JSON.stringify(list[0]));
+  assert(list.some((x) => x.id === 111), "the instrumentals should still be listed, after it");
+});
+
 Deno.test("a normal search that finds the album doesn't ask anyone else", async () => {
   albumHits = [{ wrapperType: "collection", collectionId: 1, collectionName: "In Rainbows", artistName: "Radiohead",
     artistId: 2, artworkUrl100: cover(2), trackCount: 10, releaseDate: "2007-10-10" }];

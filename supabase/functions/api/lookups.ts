@@ -7,6 +7,10 @@ type Item = Record<string, any>;
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const EXTRAS = /\b(deluxe|remaster(ed)?|edition|version|live|anniversary|expanded)\b/;
 const EXTRAS_TRACKS = /\b(deluxe|remaster(ed)?|edition|version|live|anniversary|expanded|instrumental)\b/;
+/** A different take on an album, not the album: instrumentals, karaoke, tributes, remixes, lullaby covers. */
+const VARIANT = /\b(instrumentals?|karaoke|tribute|a ?cappellas?|remix(es|ed)?|reimagined|lullaby|lullabies|8 bit|made famous|in the style of)\b/;
+/** Is this release a variant the member didn't ask for? */
+const unwantedVariant = (release: unknown, album: unknown) => VARIANT.test(norm(release)) && !VARIANT.test(norm(album));
 
 async function getJson(url: string, init?: RequestInit, tries = 3): Promise<any> {
   let wait = 800;
@@ -157,7 +161,9 @@ export async function searchAlbums(query: string) {
   // Apple's album index sometimes leaves out albums that are in the store (Midnight Marauders by
   // A Tribe Called Quest never came back). When nothing found carries the searched title, look
   // through Apple's song index (every song names its album) and then Spotify's album search.
-  if (q && !items.some((it) => titleHit(it.collectionName, q))) {
+  // A variant (instrumentals, karaoke, a tribute) with the title doesn't count as finding it.
+  const realHit = (it: Item) => titleHit(it.collectionName, q) && !unwantedVariant(it.collectionName, query);
+  if (q && !items.some(realHit)) {
     const have = new Set(items.map((it) => norm(it.collectionName) + "|" + norm(it.artistName)));
     const found: Item[] = [];
     const add = (list: Item[]) => {
@@ -171,7 +177,7 @@ export async function searchAlbums(query: string) {
     const [fromSongs, fromSpotify] = await Promise.all([albumsFromSongs(query, q), spotifyAlbumSearch(query)]);
     add(fromSongs);
     // Spotify only fills in what Apple still doesn't have (its covers and links work the same in the app).
-    add(fromSongs.some((it) => titleHit(it.collectionName, q)) ? fromSpotify.filter((it) => titleHit(it.collectionName, q)) : fromSpotify);
+    add(fromSongs.some(realHit) ? fromSpotify.filter(realHit) : fromSpotify);
     // Put them first: Apple's 50 near misses would otherwise push them past the 20 shown.
     items = [...found, ...items];
   }
@@ -196,8 +202,8 @@ export async function searchAlbums(query: string) {
   const firstAt = new Map<string, number>();
   out.forEach((x, i) => { if (!firstAt.has(x._base)) firstAt.set(x._base, i); });
   const rank = (x: Item) => (x.kind === "Album" ? 0 : 1);
-  out.sort((x, y) => rank(x) - rank(y) || firstAt.get(x._base)! - firstAt.get(y._base)! ||
-    (EXTRAS.test(norm(x.album)) ? 1 : 0) - (EXTRAS.test(norm(y.album)) ? 1 : 0) || x._i - y._i);
+  const odd = (x: Item) => (unwantedVariant(x.album, query) ? 2 : 0) + (EXTRAS.test(norm(x.album)) ? 1 : 0);
+  out.sort((x, y) => rank(x) - rank(y) || firstAt.get(x._base)! - firstAt.get(y._base)! || odd(x) - odd(y) || x._i - y._i);
   return out.slice(0, 20).map(({ _base, _i, ...x }) => x);
 }
 
@@ -270,6 +276,7 @@ export function tracklistProblem(release: Item, songs: Item[], album: string, ar
   if (!sameTitle(name, album)) return `"${name}" is a different title`;
   if (!sameArtist(release.artistName, artist)) return `"${name}" is by ${release.artistName}`;
   if (BUNDLE.test(norm(name)) && !BUNDLE.test(norm(album))) return `"${name}" is a bundle of albums`;
+  if (unwantedVariant(name, album)) return `"${name}" is an instrumental, karaoke, tribute or remix version`;
   if (!songs.length) return `"${name}" came back with no songs`;
   const want = Number(release.trackCount) || 0;
   if (want && songs.length !== want) return `"${name}" came back with ${songs.length} of its ${want} songs`;
@@ -283,7 +290,8 @@ export function trackCandidates(items: Item[], album: string, artist: string): I
   const seen = new Set<number>();
   return items
     .filter((it) => it.collectionId && it.wrapperType !== "track" && sameTitle(it.collectionName, album) && sameArtist(it.artistName, artist)
-      && !(BUNDLE.test(norm(it.collectionName)) && !BUNDLE.test(a)) && !seen.has(it.collectionId) && seen.add(it.collectionId))
+      && !(BUNDLE.test(norm(it.collectionName)) && !BUNDLE.test(a)) && !unwantedVariant(it.collectionName, album)
+      && !seen.has(it.collectionId) && seen.add(it.collectionId))
     .map((it, i) => ({ it, i, k: [norm(it.collectionName) === a ? 0 : 1, !extrasOk && EXTRAS_TRACKS.test(norm(it.collectionName)) ? 1 : 0, -explicitBonus(it)] }))
     .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.k[2] - y.k[2] || x.i - y.i)
     .map((x) => x.it);
@@ -307,17 +315,68 @@ const songNames = (songs: Item[]) => {
   return out;
 };
 
-export type TrackCheck = { ok: boolean; tracks: string[]; id?: number; release?: string; why?: string };
+export type TrackCheck = { ok: boolean; tracks: string[]; id?: number; release?: string; why?: string; source?: "apple" | "spotify" };
+
+/** A song name with notes like "(feat. X)", "[Remastered]" or " - 2019 Remaster" taken off, for comparing lists. */
+const songKey = (n: string) => norm(String(n || "").replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").replace(/\s-\s.*$/, "")
+  .replace(/\b(feat|ft)\b.*$/i, "")).replace(/\bpart\b/g, "pt");
+
+/** The same song name, ignoring case and punctuation (not notes like "(Instrumental)"). */
+export const sameSong = (a: unknown, b: unknown) => norm(a) === norm(b);
+
+/**
+ * Do two song lists describe the same album? At least 80% of the shorter list has to be in the longer one,
+ * so a deluxe edition agrees with the standard one, but a different album, a compilation or a mix-up doesn't.
+ */
+export function songsAgree(a: string[], b: string[]): boolean {
+  if (!a.length || !b.length) return false;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const have = new Set(long.map(songKey));
+  return short.filter((n) => have.has(songKey(n))).length / short.length >= 0.8;
+}
+
+/**
+ * Spotify's song list for the album, as a second opinion: the same title and artist, not a bundle or a variant,
+ * and every song came back. null when Spotify isn't set up, has no such album, or doesn't answer.
+ */
+export async function spotifyTracks(album: string, artist: string): Promise<{ name: string; tracks: string[] } | null> {
+  if (!spotifyReady()) return null;
+  try {
+    const clean = (s: string) => String(s || "").replace(/[‘’'"]/g, "").replace(/\s+/g, " ").trim();
+    const q = artist ? `album:"${clean(album)}" artist:"${clean(artist)}"` : clean(album);
+    let items: Item[] = ((await spotify(`search?type=album&limit=10&market=US&q=${encodeURIComponent(q)}`)).albums || {}).items || [];
+    const a = norm(album);
+    items = items.filter((x) => x && x.id && sameTitle(x.name, album) && sameArtist((x.artists || []).map((y: Item) => y.name).join(", "), artist)
+      && !(BUNDLE.test(norm(x.name)) && !BUNDLE.test(a)) && !unwantedVariant(x.name, album))
+      .sort((x, y) => (norm(x.name) === a ? 0 : 1) - (norm(y.name) === a ? 0 : 1) || (x.album_type === "album" ? 0 : 1) - (y.album_type === "album" ? 0 : 1));
+    const pick = items[0];
+    if (!pick) return null;
+    const names: string[] = [];
+    for (let off = 0; off < 300; off += 50) {
+      const page = await spotify(`albums/${pick.id}/tracks?limit=50&offset=${off}&market=US`);
+      for (const t of page.items || []) if (t?.name) names.push(String(t.name).trim());
+      if (!page.next) break;
+    }
+    const want = Number(pick.total_tracks) || 0;
+    if (!names.length || (want && names.length !== want)) return null;
+    return { name: String(pick.name), tracks: names };
+  } catch { return null; }
+}
 
 /**
  * The album's song list, checked: it comes from the exact Apple edition the member tapped when adding the
  * album (appleId) when there is one, and is only used when the release has the same title and artist, is not
- * a bundle of albums, and every one of its songs came back. Otherwise ok is false, tracks is empty and why
- * says what failed, so a wrong list is never saved.
+ * a bundle of albums or a variant (instrumentals, karaoke, tribute), and every one of its songs came back.
+ * When Spotify is set up, its list for the same album is a second check: an Apple list that doesn't agree with
+ * it is refused, and Spotify's list is used when no Apple edition passes (Apple's index sometimes misses an
+ * album outright, as with Midnight Marauders). Otherwise ok is false, tracks is empty and why says what failed,
+ * so a wrong list is never saved.
  */
 export async function checkedTracks(album: string, artist: string, appleId?: number | null): Promise<TrackCheck> {
   const problems: string[] = [];
   const tried = new Set<number>();
+  let second: { name: string; tracks: string[] } | null | undefined;
+  const secondOpinion = async () => (second === undefined ? (second = await spotifyTracks(album, artist)) : second);
   const tryRelease = async (id: number): Promise<TrackCheck | null> => {
     if (tried.has(id)) return null;
     tried.add(id);
@@ -325,20 +384,29 @@ export async function checkedTracks(album: string, artist: string, appleId?: num
     if (!release) { problems.push(`Apple has no album ${id}`); return null; }
     const why = tracklistProblem(release, songs, album, artist);
     if (why) { problems.push(why); return null; }
-    return { ok: true, tracks: songNames(songs), id, release: String(release.collectionName) };
+    const tracks = songNames(songs);
+    const sp = await secondOpinion();
+    if (sp && !songsAgree(tracks, sp.tracks)) { problems.push(`"${release.collectionName}" doesn't match Spotify's song list`); return null; }
+    return { ok: true, tracks, id, release: String(release.collectionName), source: "apple" };
   };
 
   if (appleId && Number(appleId) > 0) {
     const hit = await tryRelease(Number(appleId));
     if (hit) return hit;
   }
+  // Apple's album search first. When it has no release with exactly this title, also look through the
+  // artist's catalog and Apple's song index (every song names its album), which find albums the search misses.
+  const exact = (list: Item[]) => list.some((c) => norm(c.collectionName) === norm(album));
   const results = (await itunes(`search?entity=album&limit=25&country=us&term=${encodeURIComponent(album + " " + (artist || ""))}`)).results || [];
   let cands = trackCandidates(results, album, artist);
-  if (!cands.length && artist) cands = trackCandidates(await artistAlbums(artist), album, artist);
-  for (const c of cands.slice(0, 3)) {
+  if (!exact(cands) && artist) cands = trackCandidates([...cands, ...await artistAlbums(artist)], album, artist);
+  if (!exact(cands)) cands = trackCandidates([...cands, ...await albumsFromSongs(album + " " + (artist || ""), norm(album))], album, artist);
+  for (const c of cands.slice(0, 4)) {
     const hit = await tryRelease(c.collectionId);
     if (hit) return hit;
   }
+  const sp = await secondOpinion();
+  if (sp) return { ok: true, tracks: sp.tracks, release: sp.name, source: "spotify" };
   return { ok: false, tracks: [], why: problems.join("; ") || `Apple has no album called "${album}" by ${artist || "that artist"}` };
 }
 

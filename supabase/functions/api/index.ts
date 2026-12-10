@@ -297,7 +297,9 @@ async function kvSet(key: string, value: unknown, hours?: number) {
 async function fillLookups(rows: any[], budgetMs = LOOKUP_MS) {
   const deadline = Date.now() + budgetMs;
   const misses = new Set((await sql`select key from club.kv where key like 'miss|%' and expires > now()`).map((r) => r.key));
+  const audited = new Set((await sql`select key from club.kv where key like 'trackaudit1|%'`).map((r) => r.key));
   const jobs: (() => Promise<void>)[] = [];
+  const later: (() => Promise<void>)[] = [];
   const field = (r: any, col: string, find: () => Promise<any>, empty = (v: any) => v == null) => {
     if (!empty(r[col]) || misses.has(`miss|${col}|${r.id}`)) return;
     jobs.push(async () => {
@@ -333,7 +335,25 @@ async function fillLookups(rows: any[], budgetMs = LOOKUP_MS) {
     });
     field(r, "apple_artist", () => L.artistLink("apple", r.artist));
     if (L.spotifyReady()) field(r, "spotify_artist", () => L.artistLink("spotify", r.artist));
+    // One time recheck (Dec 10, 2026) of song lists saved before the Spotify second opinion and the
+    // instrumental/tribute rule (Midnight Marauders showed the wrong songs). A saved list is only replaced
+    // when the new check passes and the two lists don't agree; what was there is kept in the kv row.
+    if (Array.isArray(r.tracks) && r.tracks.length && !audited.has(`trackaudit1|${r.id}`)) later.push(async () => {
+      let c: L.TrackCheck;
+      try { c = await L.checkedTracks(r.album, r.artist, r.apple_id); } catch { return; }   // try again next load
+      const at = new Date().toISOString();
+      // Same names in the same order: nothing to do. A Spotify list that only words the songs a little
+      // differently from the saved Apple one isn't a reason to swap either.
+      const same = c.tracks.length === r.tracks.length && c.tracks.every((t, i) => L.sameSong(t, r.tracks[i]));
+      if (c.ok && !same && !(c.source === "spotify" && L.songsAgree(c.tracks, r.tracks))) {
+        console.warn(`song list replaced for ${r.id} ${r.album} by ${r.artist}: ${r.tracks.length} -> ${c.tracks.length} songs (${c.source} "${c.release}")`);
+        await sql`update club.albums set tracks = ${sql.json(c.tracks)} where id = ${r.id}`;
+        await kvSet(`trackaudit1|${r.id}`, { replaced: true, old: r.tracks, now: c.tracks, from: c.source, release: c.release, at });
+        r.tracks = c.tracks;
+      } else await kvSet(`trackaudit1|${r.id}`, c.ok ? { same: true, at } : { kept: true, why: c.why, at });
+    });
   }
+  jobs.push(...later);
   // A few at a time so Apple's ~20 requests a minute limit isn't hit all at once.
   let i = 0;
   const worker = async () => { while (i < jobs.length && Date.now() < deadline) await jobs[i++](); };
