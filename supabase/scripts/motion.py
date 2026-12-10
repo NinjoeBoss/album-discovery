@@ -8,6 +8,9 @@ re-encodes to a small H.264 MP4 that every phone can play, and it saves to Supab
 Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be reached from elsewhere.
 
   python motion.py                 albums not checked yet, plus "Apple has none" older than a week
+
+Every edition: when the edition saved in the app has no motion art, Apple's catalog is searched for the album's other
+editions (deluxe, remaster, other releases) with the same name and artist, and the first one with motion art is used.
   python motion.py --all           every album again
   python motion.py --test URL      one Apple Music album link: download and encode only, no database
   python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
@@ -86,6 +89,21 @@ class Apple:
                 continue
             r.raise_for_status()
             return r.json()["data"][0]
+        raise RuntimeError(f"Apple kept refusing {url} ({r.status_code})")
+
+    def search(self, country, term):
+        """Albums from Apple's catalog search (the same one music.apple.com uses)."""
+        url = f"https://amp-api.music.apple.com/v1/catalog/{country}/search"
+        for attempt in range(3):
+            r = self.s.get(url, params={"term": term, "types": "albums", "limit": 25}, timeout=30)
+            if r.status_code == 401 and attempt == 0:
+                self.token()
+                continue
+            if r.status_code == 429:
+                time.sleep(20)
+                continue
+            r.raise_for_status()
+            return ((r.json().get("results") or {}).get("albums") or {}).get("data") or []
         raise RuntimeError(f"Apple kept refusing {url} ({r.status_code})")
 
 
@@ -370,15 +388,75 @@ def ids_for(row):
     return out
 
 
+EDITION_WORDS = re.compile(r"\b(deluxe|expanded|anniversary|remaster(ed)?|edition|version|bonus|tracks?|special|"
+                           r"collector'?s|legacy|super|explicit|clean|edited|\d+(th|st|nd|rd)?|year|reissue|live)\b")
+
+
+def base_title(t):
+    """"Continuum (Deluxe Edition) [Remastered]" -> "continuum": the album's name without the edition notes."""
+    t = (t or "").lower().replace("&", "and")
+    t = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", t)          # (Deluxe Edition), [Remastered]
+    t = re.sub(r"\s[-:]\s.*(" + EDITION_WORDS.pattern + ").*$", " ", t)   # " - 10th Anniversary Edition"
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
+def same_artist(a, b):
+    """Same artist, allowing extra names ("Kanye West" vs "Kanye West & Jay-Z"), not part of a word ("Air" vs "Airbourne")."""
+    a, b = (" ".join(re.findall(r"[a-z0-9]+", (x or "").lower().replace("&", "and"))) for x in (a, b))
+    if not (a and b):
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return f" {short} " in f" {long_} "
+
+
+def other_editions(apple, country, album, artist, skip):
+    """Ids of Apple's other editions of the same album (deluxe, remaster, other regions' releases...).
+    Labels often deliver motion art for one edition only, so the one saved in the app can lack it (Continuum)."""
+    want = base_title(album)
+    if not want:
+        return []
+    out = []
+    for term in (f"{album} {artist}", album):
+        try:
+            res = apple.search(country, term)
+        except Exception as e:
+            print(f"   edition search failed: {e}")
+            continue
+        for a in res:
+            at = a.get("attributes") or {}
+            if a["id"] in skip or a["id"] in out:
+                continue
+            if base_title(at.get("name")) == want and same_artist(at.get("artistName"), artist):
+                out.append(a["id"])
+        if out:
+            break
+    return out[:8]
+
+
 def find_clip(apple, row):
-    """(square m3u8, tall m3u8 or None, album id), or (None, None, None) when Apple has no motion art for any edition we know."""
+    """(square m3u8, tall m3u8 or None, album id), or (None, None, None) when Apple has no motion art for any
+    edition of the album: first the edition tapped and the saved link, then every other edition Apple lists."""
+    tried, country = set(), "us"
     for country, aid in ids_for(row):
+        tried.add(aid)
         entry = apple.album(country, aid)
         time.sleep(3)   # Apple allows ~20 catalog requests a minute
         if entry:
             url = square_m3u8(entry)
             if url:
                 return url, tall_m3u8(entry), aid
+    others = other_editions(apple, country, row.get("album"), row.get("artist"), tried)
+    time.sleep(3)
+    if others:
+        print(f"   saved edition has none; trying {len(others)} other edition(s): {', '.join(others)}")
+    for aid in others:
+        entry = apple.album(country, aid)
+        time.sleep(3)
+        url = entry and square_m3u8(entry)
+        if url:
+            at = entry.get("attributes") or {}
+            print(f"   found on {at.get('name')} ({aid})")
+            return url, tall_m3u8(entry), aid
     return None, None, None
 
 
@@ -427,12 +505,16 @@ def test(url):
     apple = Apple()
     print("Token OK")
     entry = apple.album(m.group(1), m.group(2))
-    clip = entry and square_m3u8(entry)
-    if not clip:
-        print(f"No square motion art found for {url}")
+    if not entry:
+        print(f"{url}: not in Apple's catalog")
         return
-    print(entry["attributes"]["name"], "by", entry["attributes"]["artistName"])
-    tall = tall_m3u8(entry)
+    at = entry["attributes"]
+    print(at["name"], "by", at["artistName"])
+    clip, tall, aid = find_clip(apple, {"apple": url, "album": at["name"], "artist": at["artistName"]})
+    if not clip:
+        print(f"No square motion art found for any edition of {at['name']}")
+        return
+    entry = apple.album(m.group(1), aid)
     slug = re.sub(r"[^a-z0-9]+", "-", entry["attributes"]["name"].lower()).strip("-")[:30]
     paths = {}
     for name, m in ((f"motion-test-{slug}.mp4", clip), (f"motion-test-{slug}-tall.mp4", tall)):
