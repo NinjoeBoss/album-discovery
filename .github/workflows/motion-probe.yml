@@ -1,0 +1,25 @@
+name: Motion probe (temporary)
+on:
+  pull_request:
+    paths: ['.github/workflows/motion-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests m3u8
+      - run: |
+          cd supabase/scripts && python - <<'PY'
+          import json, motion, time
+          a = motion.Apple()
+          for name, aid in (("Continuum", "184335550"), ("Room for Squares", "283699720"), ("City Club", None), ("Rat Wars", None), ("Glow On", None), ("Innervisions", None)):
+              if not aid:
+                  r = a.search("us", name + {"City Club": " Growlers", "Rat Wars": " HEALTH", "Glow On": " Turnstile", "Innervisions": " Stevie Wonder"}[name])
+                  aid = r[0]["id"]; print(name, "->", r[0]["attributes"]["name"], r[0]["attributes"]["artistName"])
+              j = a.s.get(f"https://amp-api.music.apple.com/v1/catalog/us/albums/{aid}", params={"extend": "editorialArtwork,editorialVideo"}).json()
+              at = j["data"][0]["attributes"]
+              print("==", name, aid, "cover", at["artwork"]["width"], "x", at["artwork"]["height"], "video:", sorted((at.get("editorialVideo") or {}).keys()))
+              for k, v in (at.get("editorialArtwork") or {}).items():
+                  print("   ", k, v.get("width"), "x", v.get("height"), v.get("url"))
+              time.sleep(2)
+          PY
