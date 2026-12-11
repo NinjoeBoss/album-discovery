@@ -2076,16 +2076,31 @@ function discFor(a) {
 }
 /* The album popup's art, like an Apple Music album page. Live albums (Apple's motion art): the clip fills the top of the
  * screen edge to edge, under the status bar, and fades into the album's color; tall (3:4) with Apple's tall cut, or our
- * own tall version of the square clip. Albums that aren't live (or when the clip can't play): Apple's still album page,
+ * own tall version of the square clip. Not live but with Apple's tall still art (Continuum): the same full width art,
+ * still (artTall, lined up like the clips by the Motion covers workflow). Others (or when the clip can't play): Apple's still album page,
  * the cover centered with rounded corners and a soft shadow on the album's color, title below. */
 function artFor(a) {
-  if (!a.motion || !a.cover || stillArt()) {
-    return '<div class="aart inset"><span class="icov">' + (a.cover ? '<img class="amb" src="' + esc(a.cover) + '" alt="" aria-hidden="true">' : '') + img(a, 'cover') + '</span></div>';
+  /* Not live, but Apple gave it a tall still album page picture (Continuum): full width like the live covers, just still. */
+  if (!a.motion && a.artTall && a.cover) {
+    return '<div class="aart tall still"><img class="cover poster" src="' + esc(a.artTall) + '" data-cover="' + esc(a.cover) +
+      '" alt="" onerror="artTallFail(this)"><span class="ablur"></span><span class="afade"></span></div>';
   }
+  if (!a.motion || !a.cover || stillArt()) return insetArt(a.cover, img(a, 'cover'));
   /* The clip's first frame shows right away (the poster, cached by warmPosters), and the clip starts over the same
      frame, so the art doesn't jump from the still cover to the moving one. */
   return '<div class="aart hasmov' + (a.motionTall ? ' tall' : '') + '"><img class="cover poster" src="' + esc(posterOf(a.motionTall || a.motion)) +
     '" data-cover="' + esc(a.cover) + '" alt="" onerror="posterFail(this)">' + movTag(a, a.motionTall) + '<span class="ablur"></span><span class="afade"></span></div>';
+}
+/* Apple's still album page look: the cover centered, rounded, glowing. */
+function insetArt(cover, coverImg) {
+  return '<div class="aart inset"><span class="icov">' + (cover ? '<img class="amb" src="' + esc(cover) + '" alt="" aria-hidden="true">' : '') + coverImg + '</span></div>';
+}
+/* The tall still art didn't load: the still album page look instead. */
+function artTallFail(el) {
+  el.onerror = null;
+  var c = el.getAttribute('data-cover'), box = el.closest('.aart');
+  if (box) box.outerHTML = insetArt(c, '<img class="cover" src="' + esc(c) + '" alt="">');
+  if (typeof albumLayout === 'function') albumLayout();
 }
 /* A clip's poster: its first frame, saved next to it by the Motion covers workflow. */
 function posterOf(url) { return String(url || '').replace(/\.mp4(\?.*)?$/, '.jpg'); }
@@ -2094,10 +2109,14 @@ function posterFail(el) { el.onerror = null; el.classList.remove('poster'); el.s
 /* Load every live album's poster in the background once, so any album opens with its art already there. */
 var postersWarm = false;
 function warmPosters() {
-  if (postersWarm || stillArt() || !D || !D.albums) return;
+  if (postersWarm || !D || !D.albums) return;
   postersWarm = true;
+  var still = stillArt(); // live albums show the still cover then, but tall still art shows either way
   var go = function () {
-    D.albums.forEach(function (a) { if (a.motion && a.cover) { var i = new Image(); i.decoding = 'async'; i.src = posterOf(a.motionTall || a.motion); } });
+    D.albums.forEach(function (a) {
+      var u = !a.cover ? '' : a.motion ? (still ? '' : posterOf(a.motionTall || a.motion)) : a.artTall || '';
+      if (u) { var i = new Image(); i.decoding = 'async'; i.src = u; }
+    });
   };
   if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1200);
 }

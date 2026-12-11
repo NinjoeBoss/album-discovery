@@ -42,7 +42,7 @@ jobs:
         run: |
           python supabase/scripts/motion.py --test https://music.apple.com/us/album/spooky/311187779 \
             https://music.apple.com/us/album/the-mollusk/300959969 "search:Moon Safari Air" \
-            "search:folklore Taylor Swift" "search:Swimming Mac Miller" "search:Continuum John Mayer"
+            "search:folklore Taylor Swift" "search:Swimming Mac Miller" "search:Continuum John Mayer" "search:City Club Growlers"
       - name: Preview sheet in the log (base64 JPEG between the markers)
         run: |
           # Apple's tall cut as it comes, then lined up (-fit) or our own (-ours): the art should sit on the bottom edge
@@ -52,7 +52,7 @@ jobs:
           python - <<'PY'
           import base64, glob, io
           from PIL import Image
-          fs = sorted(glob.glob("/tmp/motion-test-*-frame.jpg"))
+          fs = sorted(glob.glob("/tmp/motion-test-*-frame.jpg") + glob.glob("/tmp/motion-test-*-still*.jpg"))
           cols, w, h = 6, 240, 320
           rows = (len(fs) + cols - 1) // cols
           sheet = Image.new("RGB", (cols * (w + 6), rows * (h + 6)), "white")
