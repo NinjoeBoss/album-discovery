@@ -392,7 +392,7 @@ async function getData(s: Session | null) {
   const [members, seasons, rows, ratings] = await Promise.all([
     loadMembers(), loadSeasons(),
     sql`select id, kind, to_char(week, 'YYYY-MM-DD') week, album, artist, year, picked_by, cover, spotify, apple,
-               spotify_artist, apple_artist, tracks, genre, apple_id, motion, motion_tall from club.albums order by id`,
+               spotify_artist, apple_artist, tracks, genre, apple_id, motion, motion_tall, art_tall from club.albums order by id`,
     sql`select album_id, member, score, fav, least, comment, rated_at from club.ratings`,
   ]);
   await fillLookups(rows);
@@ -420,7 +420,7 @@ async function getData(s: Session | null) {
       spotify: r.spotify || L.searchLink("spotify", r.album + " " + (r.artist || "")),
       apple: r.apple || L.searchLink("apple", r.album + " " + (r.artist || "")),
       cover: r.cover || "", spotifyArtist: r.spotify_artist || "", appleArtist: r.apple_artist || "",
-      motion: r.motion || "", motionTall: r.motion_tall || "",
+      motion: r.motion || "", motionTall: r.motion_tall || "", artTall: r.art_tall || "",
       ratedAt: share ? {} : per((x) => x.rated_at ? new Date(x.rated_at).getTime() : null, null),
     };
   };
@@ -572,7 +572,7 @@ async function submitPick(s: Session, _member: unknown, album: unknown, artist: 
     }
     await tx`update club.albums set album = ${p.album}, artist = ${p.artist}, year = ${p.year || null}, picked_by = ${s.member},
                cover = ${httpsOrNull(cover)}, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null,
-               apple_id = ${edition}, motion = null, motion_tall = null, motion_checked = null
+               apple_id = ${edition}, motion = null, motion_tall = null, art_tall = null, motion_checked = null
              where id = ${target.id}`;
     await tx`delete from club.kv where key like ${"miss|%|" + target.id} or key = ${"trackcheck|" + target.id}`;
     return { row: target.id, date: target.week, season: seasonOf(seasons, target.week) };
@@ -596,7 +596,7 @@ async function removePick(s: Session, row: unknown, freeWeek: unknown) {
     if (a.rated) fail(`Someone has already rated ${a.album}, so it can't be removed.`);
     if (a.week < today) fail("That Thursday has already passed.");
     await tx`update club.albums set album = null, artist = null, year = null, cover = null, spotify = null, apple = null,
-               spotify_artist = null, apple_artist = null, tracks = null, genre = null, apple_id = null, motion = null, motion_tall = null, motion_checked = null
+               spotify_artist = null, apple_artist = null, tracks = null, genre = null, apple_id = null, motion = null, motion_tall = null, art_tall = null, motion_checked = null
                ${freeWeek ? tx`, picked_by = null` : tx``}
              where id = ${id}`;
     await tx`delete from club.ratings where album_id = ${id}`;
@@ -642,7 +642,7 @@ async function submitShare(s: Session, album: unknown, artist: unknown, year: un
              values (${id}, 'share', ${pick.week}, ${p.album}, ${p.artist}, ${p.year || null}, ${s.member}, ${httpsOrNull(cover)}, ${edition})
              on conflict (id) do update set week = excluded.week, album = excluded.album, artist = excluded.artist, year = excluded.year,
                picked_by = excluded.picked_by, cover = excluded.cover, spotify = null, apple = null, spotify_artist = null, apple_artist = null, tracks = null, genre = null,
-               apple_id = excluded.apple_id, motion = null, motion_tall = null, motion_checked = null`;
+               apple_id = excluded.apple_id, motion = null, motion_tall = null, art_tall = null, motion_checked = null`;
     await tx`delete from club.kv where key like ${"miss|%|" + id} or key = ${"trackcheck|" + id}`;
     return { album: p.album, date: pick.week, row: id };
   });
@@ -663,7 +663,7 @@ async function removeShare(s: Session, row: unknown) {
     if (a.rated_by_others) fail(`Someone has already rated ${a.album}, so it can't be removed.`);
     // Keep the row with no album (like the old tab), so share numbers are never reused.
     await tx`update club.albums set album = null, artist = null, year = null, cover = null, spotify = null, apple = null,
-               spotify_artist = null, apple_artist = null, tracks = null, apple_id = null, motion = null, motion_tall = null, motion_checked = null where id = ${id}`;
+               spotify_artist = null, apple_artist = null, tracks = null, apple_id = null, motion = null, motion_tall = null, art_tall = null, motion_checked = null where id = ${id}`;
     await tx`delete from club.ratings where album_id = ${id}`;
     return { album: a.album };
   });
