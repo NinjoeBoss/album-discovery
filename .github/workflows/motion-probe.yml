@@ -10,40 +10,18 @@ jobs:
       - run: pip install -q requests m3u8
       - run: |
           cd supabase/scripts && python - <<'PY'
-          import json, motion, re, time, requests
+          import json, motion
           a = motion.Apple()
-          def show(tag, j):
-              s = json.dumps(j)
-              print(tag, "editorialVideo" in s, sorted(set(re.findall(r'"(motion[A-Za-z0-9]+)"', s))), len(s))
-          # 1) every John Mayer album Apple has, via the artist's album list
-          for cc in ("us", "gb", "jp", "br", "fr", "mx"):
-              r = a.s.get(f"https://amp-api.music.apple.com/v1/catalog/{cc}/search", params={"term": "Continuum", "types": "albums", "limit": 25}).json()
-              for x in ((r.get("results") or {}).get("albums") or {}).get("data", []):
-                  at = x["attributes"]
-                  if "mayer" in at["artistName"].lower():
-                      print(cc, "search", x["id"], at["name"], at.get("releaseDate"), at.get("upc"))
-              time.sleep(2)
-          r = a.s.get("https://amp-api.music.apple.com/v1/catalog/us/artists/360391/albums", params={"limit": 100}).json()
-          for x in r.get("data", []):
-              print("artist album", x["id"], x["attributes"]["name"], x["attributes"].get("releaseDate"))
-          # 2) the album with every extend/view the web player asks for
-          base = "https://amp-api.music.apple.com/v1/catalog/us/albums/184335550"
-          for p in ({"extend": "editorialVideo"},
-                    {"extend": "editorialArtwork,editorialVideo,extendedAssetUrls,offers"},
-                    {"extend": "editorialVideo", "views": "other-versions,related-videos,more-by-artist", "include": "record-labels,artists"},
-                    {"extend": "editorialVideo", "l": "en-US", "platform": "iphone"}):
-              j = a.s.get(base, params=p).json(); show(str(p), j)
-              ov = (((j.get("data") or [{}])[0].get("views") or {}).get("other-versions") or {}).get("data") or []
-              for v in ov: print("   other version", v["id"], v["attributes"]["name"])
-              time.sleep(2)
-          # 3) the public album page (what Safari gets)
-          for u in ("https://music.apple.com/us/album/continuum/184335550", "https://music.apple.com/us/album/room-for-squares/283699720"):
-              h = requests.get(u, headers={"user-agent": motion.UA}).text
-              print(u, "m3u8:", len(re.findall(r"\.m3u8", h)), "motion keys:", sorted(set(re.findall(r'motion[A-Z][A-Za-z0-9]+', h)))[:8])
-          # 4) the songs: some labels attach motion art to a track, not the album
-          j = a.s.get(base + "/tracks", params={"extend": "editorialVideo"}).json(); show("tracks", j)
-          # 5) other stores for the same album
-          for cc in ("gb","ca","au","jp","de","fr","br","mx","nl","se","kr","in","nz","ie","es","it"):
-              j = a.s.get(f"https://amp-api.music.apple.com/v1/catalog/{cc}/albums/184335550", params={"extend": "editorialVideo"})
-              show(cc, j.json() if j.ok else {"status": j.status_code}); time.sleep(2)
+          j = a.s.get("https://amp-api.music.apple.com/v1/catalog/us/albums/184335550", params={"extend": "editorialVideo", "views": "other-versions,related-videos,more-by-artist", "include": "record-labels,artists"}).json()
+          def walk(o, path=""):
+              if isinstance(o, dict):
+                  if "editorialVideo" in o:
+                      print(path, "->", sorted(o["editorialVideo"].keys()))
+                  for k, v in o.items():
+                      if k != "editorialVideo": walk(v, f"{path}.{k}")
+              elif isinstance(o, list):
+                  for n, v in enumerate(o):
+                      nm = v.get("attributes", {}).get("name", "") if isinstance(v, dict) else ""
+                      walk(v, f"{path}[{n}:{v.get('type','') if isinstance(v, dict) else ''} {v.get('id','') if isinstance(v, dict) else ''} {nm}]")
+          walk(j)
           PY
