@@ -100,6 +100,26 @@
   .more summary::after { content: ' ›'; }
   .more[open] summary::after { content: ' ‹'; }
   .turn { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+  /* Nudges (Dec 15, 2026): everyone else can hurry the coming picker from Home */
+  .nudge { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px 16px; align-items: center; }
+  .nudge .nwho { position: relative; width: 48px; height: 48px; }
+  .nudge .nwho .mini { width: 48px; height: 48px; margin: 0; font-size: var(--t-xl); box-shadow: 0 0 0 2px var(--card), 0 0 0 4px rgb(var(--glow) / .55); }
+  .nudge .npoke { position: absolute; left: -16px; top: 12px; font-style: normal; font-size: 20px; line-height: 1; opacity: 0; pointer-events: none; }
+  .nudge .t1 { font-size: var(--t-lg); font-weight: 800; margin: 4px 0 0; }
+  .nby { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--t-sm); color: var(--muted); font-weight: 600; }
+  .nby.tome { color: var(--red); font-weight: 800; }
+  .nfaces { display: inline-flex; flex: none; }
+  .nfaces:empty { display: none; }
+  .nfaces .tiny { box-shadow: 0 0 0 2px var(--card); }
+  .nfaces .tiny + .tiny { margin-left: -8px; }
+  .hero .nby { font-size: var(--t-md); }
+  .btn.nudged { color: var(--muted); }
+  @media (prefers-reduced-motion: no-preference) {
+    .poked .nwho .mini, .poked .hart .wface { animation: nPoke .55s ease-in-out 2; }
+    .poked .npoke { animation: nFinger .55s ease-out 2; }
+  }
+  @keyframes nPoke { 0%, 100% { transform: none; } 20% { transform: translateX(4px) rotate(6deg); } 45% { transform: translateX(-3px) rotate(-5deg); } 70% { transform: translateX(2px) rotate(3deg); } }
+  @keyframes nFinger { 0% { opacity: 0; transform: translateX(-10px); } 40% { opacity: 1; transform: translateX(4px); } 100% { opacity: 0; transform: none; } }
   .seg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 4px; gap: 2px; flex-wrap: wrap; }
   .seg button { border: 0; background: none; border-radius: 99px; padding: 8px 16px; font-weight: 700; font-size: var(--t-md); color: var(--plum-text); cursor: pointer; }
   .seg button.on { background: var(--plum); color: #fff; }
@@ -800,6 +820,9 @@
     .next.tap { grid-template-columns: 56px 1fr auto; }
     .next .thumb { width: 56px; height: 56px; }
     .next > .btn { grid-column: 1 / -1; }
+    .nudge { grid-template-columns: 48px minmax(0, 1fr); }
+    .nudge > .btn { grid-column: 1 / -1; padding: 12px; text-align: center; }
+    .hero .nby { justify-content: center; text-align: left; }
     .next.empty { grid-template-columns: 1fr; }
     .results { grid-template-columns: repeat(2, 1fr); }
     .queue li { grid-template-columns: 54px 42px 1fr auto; gap: 12px; }

@@ -324,6 +324,80 @@ Deno.test("album format: vinyl by default, saved to the account, shown to everyo
   assertEquals((await call("getData")).formats.Jonathan, "cd");
 });
 
+Deno.test("nudges: coming picker only, once a day each, phone note, gone once picked; reminder clock windows", async () => {
+  const pushed: string[] = [];
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input?.url || input);
+    if (url.startsWith("https://fcm.googleapis.com/fcm/send/")) { pushed.push(url.split("/").pop()!); return new Response("", { status: 201 }); }
+    return before(input, init);
+  }) as typeof fetch;
+  const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const lukeSub = { endpoint: "https://fcm.googleapis.com/fcm/send/luke-nudge", keys: { p256dh: b64u(await crypto.subtle.exportKey("raw", kp.publicKey)), auth: b64u(crypto.getRandomValues(new Uint8Array(16))) } };
+  // A Pacific wall clock time as a real moment (handles daylight saving).
+  const pacific = (day: string, hh: number, mm = 30) => {
+    for (const off of ["-08:00", "-07:00"]) {
+      const at = new Date(`${day}T${String(hh).padStart(2, "0")}:${mm}:00${off}`);
+      const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "2-digit", hourCycle: "h23" }).format(at)) % 24;
+      if (h === hh) return at.toISOString();
+    }
+    throw new Error("no such Pacific time");
+  };
+  const shift = (day: string, n: number) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10) + n, 12)).toISOString().slice(0, 10);
+  try {
+    await call("pushSubscribe", [lukeSub], LUKE);
+    await call("chatAway", [], LUKE);
+    let d = await call("getData", [], JON);
+    const n = d.nudge;
+    assert(n, "an open week to nudge about");
+    assert(n.date <= shift(d.today, 7), "at most a week out");
+    await sql`update club.albums set picked_by = 'Luke' where id = ${n.row}`;     // make it Luke's week
+    d = await call("getData", [], JON);
+    assertEquals([d.nudge.row, d.nudge.turn, d.nudge.total, d.nudge.mine], [n.row, "Luke", 0, false]);
+
+    await assertRejects(() => call("nudge", [n.row], LUKE), Error, "nudge yourself");
+    await assertRejects(() => call("nudge", [n.row + 1], JON), Error, "nobody to nudge");
+    d = await call("nudge", [n.row], JON);
+    assertEquals(d.nudge.by, [{ name: "Jonathan", n: 1 }]);
+    assertEquals([d.nudge.total, d.nudge.mine], [1, true]);
+    assert(pushed.includes("luke-nudge") && pushed.every((e) => e.startsWith("luke")), "only Luke's phones: " + pushed);
+    await assertRejects(() => call("nudge", [n.row], JON), Error, "already nudged Luke today");
+    const seen = (await call("getData", [], LUKE)).nudge;
+    assertEquals([seen.turn, seen.mine, seen.by[0].name], ["Luke", false, "Jonathan"]);
+
+    // Reminder clock: only inside the windows, each note once. The database's own token works too.
+    pushed.length = 0;
+    const Z = "z".repeat(40);
+    Deno.env.set("CRON_SECRET", Z);
+    const tue = shift(n.date, -2);
+    assertEquals((await call("pushCron", [Z, pacific(tue, 17)], "")).sent, []);
+    const r1 = await call("pushCron", [Z, pacific(tue, 18)], "");
+    assert(r1.sent.includes("turn:Luke"), JSON.stringify(r1));
+    assert(pushed.includes("luke-nudge"));
+    assert(!(await call("pushCron", [Z, pacific(shift(tue, 1), 8)], "")).sent.includes("turn:Luke"));   // Wednesday catch up: already sent
+    assertEquals((await call("pushCron", [Z, pacific(shift(n.date, 1), 10)], "")).sent, []);            // Friday: nothing
+    const older = d.albums[d.albums.length - 3];
+    assertEquals((await call("pushCron", [Z, pacific(older.date, 8)], "")).sent, []);                   // Thursday before 9 am
+    // Same token the migration makes (the sample import above cleared kv after the migrations ran).
+    await sql`insert into club.kv (key, value) values ('crontoken', to_jsonb(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))) on conflict (key) do nothing`;
+    const [{ t }] = await sql`select value #>> '{}' t from club.kv where key = 'crontoken'`;
+    assert(/^[0-9a-f]{64}$/.test(String(t)), "64 hex token");
+    assertEquals((await call("pushCron", [t, pacific(older.date, 10)], "")).sent, ["release"]);
+    assertEquals((await call("pushCron", [t, pacific(older.date, 11)], "")).sent, []);
+    const [{ via }] = await sql`select value->>'via' via from club.kv where key = 'cronLast'`;
+    assertEquals(via, "database");
+
+    // Once Luke picks, there's nothing left to nudge about.
+    const r = await call("submitPick", ["Luke", "Nudge Album", "Someone", "2001", "", null], LUKE);
+    assertEquals(r.row, n.row);
+    assert(!r.data.nudge || r.data.nudge.row !== n.row);
+    await assertRejects(() => call("nudge", [n.row], JON), Error, "already picked");
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
 Deno.test("songLinks, avatars, platform", async () => {
   const d = await call("getData");
   const added = d.albums[0];

@@ -138,6 +138,17 @@ jobs:
           asyncio.run(main())
           PY
 
+      # The database calls pushCron every 15 minutes (migration 20261216000100). Shows that the job
+      # is there and when the api last heard from it. Only warns: push-reminders.yml is the backup.
+      - name: Check the reminder clock
+        continue-on-error: true
+        run: |
+          body=$(python3 -c 'import json; print(json.dumps({"query": "select (select count(*) from cron.job where jobname = '"'"'club-reminders'"'"' and active) as jobs, (select value from club.kv where key = '"'"'cronLast'"'"') as last_call"}))')
+          out=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+            -d "$body" "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/database/query")
+          echo "reminder clock: $out"
+          echo "$out" | grep -q '"jobs":1' && echo "::notice title=Reminder clock::$out" || echo "::warning title=Reminder clock::No club-reminders job found: $out"
+
       # Points the app at this server (config.js) and bumps the service worker so phones
       # pick it up. Does nothing once config.js already has the right address.
       - name: Point the app at the api function

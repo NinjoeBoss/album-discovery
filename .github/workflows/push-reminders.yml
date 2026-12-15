@@ -1,8 +1,11 @@
-# Phone notification reminders. The api function decides what to send from the day
-# (Pacific time) and never sends the same note twice, so an extra run is harmless:
-#   Tuesday evening:   "Still need to rate <album>" to whoever hasn't, and
-#                      "Your turn to pick" to whoever picks for Thursday and hasn't yet.
-#   Thursday morning:  "New Album Thursday: <album>".
+# Phone notification reminders, BACKUP path. Since Dec 15, 2026 the database itself calls the
+# api every 15 minutes (pg_cron, migration 20261216000100), because GitHub ran these schedules
+# 12 to 22 hours late. The api decides what to send from the Pacific day and hour and never
+# sends the same note twice, so a late or extra run here is harmless (outside the windows it
+# sends nothing):
+#   Tuesday from 6 pm (Wednesday morning catch up): "Still need to rate <album>" to whoever
+#                      hasn't, and "Your turn to pick" to whoever picks for Thursday and hasn't yet.
+#   Thursday 9 am to 1 pm: "New Album Thursday: <album>".
 # Times are fixed in UTC, so they move an hour later during daylight saving time.
 name: Phone reminders
 

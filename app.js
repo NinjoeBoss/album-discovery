@@ -507,7 +507,7 @@ var PUSH_KINDS = [
   ['chat', 'Club chat', 'New messages'],
   ['picks', 'New albums', 'Picks, shares and New Album Thursday'],
   ['ratings', 'Ratings', 'When someone rates (scores stay hidden until everyone is in)'],
-  ['reminders', 'Reminders', 'Tuesday nudge to rate, and when it\'s your turn to pick']
+  ['reminders', 'Reminders', 'Tuesday nudge to rate, your turn to pick, and nudges from the club']
 ];
 var pushState = { sub: null, checked: false, busy: false, msg: '' };
 function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:'; }
@@ -862,15 +862,17 @@ function waitingSlot() {
 /* Home hero while this week's album hasn't been picked. */
 function waitingHero(s) {
   var who = s.reserved || s.turn, me = !!who && who === rateState.member, kick = isKickoff(s.date);
+  var n = nudgeFor(s.row); if (n && n.turn !== who) n = null;
   var sub = me ? 'Your pick ' + (kick ? 'starts ' + esc(s.season) + '.' : 'is this week\'s album.')
     : 'No album picked yet.';
-  return '<div class="card hero waiting" style="--glow:' + (who ? hexRgb(color(who, true)) : '108 92 157') + '"><div class="hart">' +
+  return '<div class="card hero waiting' + (n && nudgeFx === n.row ? ' poked' : '') + '" style="--glow:' + (who ? hexRgb(color(who, true)) : '108 92 157') + '"><div class="hart">' +
     (who ? face(who, 'wface') : '<div class="cover"></div>') + '</div><div>' +
     '<div class="eyebrow">This week\'s pick · ' + esc(fmtDate(s.date, true)) + '</div>' +
     (kick ? '<div class="wkick"><span class="kickoff">' + esc(s.season) + ' kicks off</span></div>' : '') +
     '<h2>' + (me ? 'You\'re up!' : who ? 'Waiting on ' + esc(who) : 'No album picked yet') + '</h2>' +
-    '<div class="by">' + sub + '</div>' +
-    (me ? '<div class="listen"><button class="btn primary" onclick="show(\'add\')">Pick your album</button></div>' : '') +
+    '<div class="by">' + sub + '</div>' + nudgedBy(n) +
+    (me ? '<div class="listen"><button class="btn primary" onclick="show(\'add\')">Pick your album</button></div>'
+      : n && rateState.member ? '<div class="listen">' + nudgeBtn(n) + '</div>' : '') +
     waitAlbumBox() + '</div></div>';
 }
 /* "While you wait" stand in album from the sheet's script (AD_WAIT_ALBUM). Listen only. */
@@ -895,7 +897,7 @@ function renderHome() {
   if (wait) {
     var prev = thisWeek();
     var oweLast = prev && prev.date && prev.date <= D.today && rateState.member && prev.ratings[rateState.member] == null;
-    return installCard() + waitingHero(wait) + nextCard() + turnCard() + (oweLast ? lastWeekCard(prev) : '') + homeBoard();
+    return installCard() + waitingHero(wait) + nextCard() + turnCard() + nudgeCard() + (oweLast ? lastWeekCard(prev) : '') + homeBoard();
   }
   var a = thisWeek();
   if (!a) return '<div class="card">No albums yet.</div>' + nextCard();
@@ -919,7 +921,7 @@ function renderHome() {
       (mine != null ? 'Your score: ' + num(mine) + '<span class="yours">· Edit</span>' : 'Rate it') + '</button></div>' +
     '</div></div>';
 
-  return h + shareStrip(a) + nextCard() + turnCard() + homeBoard();
+  return h + shareStrip(a) + nextCard() + turnCard() + nudgeCard() + homeBoard();
 }
 
 /* Home: when you're the next one to pick and haven't yet, a nudge that opens Add Album. */
@@ -928,7 +930,55 @@ function turnCard() {
   var s = slotFor(m), first = D.slots.filter(function (x) { return x.date && x.date > D.today; })[0];
   if (!s || !first || first.row !== s.row) return '';
   return '<div class="card turn"><div><div class="eyebrow">You\'re up next · ' + esc(fmtDate(s.date, true)) + seasonTag(s.date) + '</div>' +
-    '<div class="t2">Nothing locked in yet.</div></div><button class="btn gold" onclick="show(\'add\')">Pick your album</button></div>';
+    '<div class="t2">Nothing locked in yet.</div>' + nudgedBy(nudgeFor(s.row)) + '</div><button class="btn gold" onclick="show(\'add\')">Pick your album</button></div>';
+}
+
+/* ---------- nudges ----------
+ * While the coming Thursday's album isn't picked, everyone else gets a Nudge button on Home. The picker
+ * gets a phone note and sees who's waiting. One nudge each per day (the server checks).
+ * D.nudge = { row, date, turn, total, by: [{ name, n }], mine } or null. */
+var nudgeBusy = false, nudgeFx = 0;
+function nudgeFor(row) { var n = D.nudge; return n && n.row === row ? n : null; }
+function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+/* "Nudged by Jonathan and William" (others) or "Jonathan and William nudged you" (the picker), with their faces. */
+function nudgedBy(n) {
+  if (!n || !n.by || !n.by.length) return '';
+  var me = rateState.member, mine = n.turn === me;
+  var names = n.by.map(function (b) { return b.name === me ? 'you' : b.name; });
+  if (names[0] === 'you' && names.length > 1) names.push(names.shift());   // "Nudged by William and you"
+  var times = n.total > n.by.length ? ' ' + n.total + ' times' : '';
+  return '<div class="nby' + (mine ? ' tome' : '') + '"><span class="nfaces">' + n.by.slice(0, 4).map(function (b) { return face(b.name, 'tiny'); }).join('') + '</span>' +
+    '<span>' + (mine ? esc(andList(names)) + ' nudged you' + times + ' 👉' : 'Nudged' + times + ' by ' + esc(andList(names))) + '</span></div>';
+}
+function nudgeBtn(n) {
+  if (n.mine) return '<button class="btn ghost nudged" disabled>Nudged today ✓</button>';
+  return '<button class="btn gold" id="nudgeBtn" onclick="doNudge(' + n.row + ')">👉 Nudge ' + esc(n.turn) + '</button>';
+}
+/* Home card for everyone but the picker while next Thursday's album is still open. */
+function nudgeCard() {
+  var n = D.nudge, m = rateState.member;
+  if (!n || !m || n.turn === m || n.date <= D.today) return '';
+  return '<div class="card nudge' + (nudgeFx === n.row ? ' poked' : '') + '" style="--glow:' + hexRgb(color(n.turn, true)) + '">' +
+    '<span class="nwho">' + face(n.turn, 'mini') + '<i class="npoke" aria-hidden="true">👉</i></span>' +
+    '<div class="nbody"><div class="eyebrow">Up next · ' + esc(fmtDate(n.date, true)) + seasonTag(n.date) + '</div>' +
+    '<div class="t1">' + esc(n.turn) + ' hasn\'t picked yet</div>' + (nudgedBy(n) || '<div class="nby">No nudges yet.</div>') + '</div>' +
+    nudgeBtn(n) + '</div>';
+}
+function doNudge(row) {
+  if (nudgeBusy) return;
+  var b = document.getElementById('nudgeBtn'), who = D.nudge ? D.nudge.turn : '';
+  nudgeBusy = true;
+  if (b) { b.disabled = true; b.textContent = 'Nudging…'; }
+  api('nudge', [row]).then(function (d) {
+    nudgeBusy = false; nudgeFx = row;
+    prep(d); show(view);
+    toast('Nudged ' + who + ' 👉');
+    setTimeout(function () { nudgeFx = 0; }, 1500);
+  }, function (e) {
+    nudgeBusy = false;
+    if (b) { b.disabled = false; b.textContent = '👉 Nudge ' + who; }
+    toast(e.message);
+  });
 }
 
 /* Home leaderboard for the season picked in the header. */

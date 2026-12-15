@@ -457,8 +457,70 @@ async function getData(s: Session | null) {
     favorites,
     formats: Object.fromEntries(names.map((n) => [n, formatOut(favRows.find((r) => r.name === n)?.format)])),
     waitAlbum: await waitAlbum(),
+    nudge: await nudgeInfo(picks, turns, today, s?.member || ""),
     today,
   };
+}
+
+/* ---------- nudges ---------- */
+
+const NUDGE_AHEAD = 7;   // the coming Thursday's picker can be nudged from a week out
+
+/**
+ * The open week people can nudge about: the first empty one after the newest album, once it's at
+ * most a week away (it stays nudgeable after its Thursday passes with no album). Index in `picks`, or -1.
+ */
+function nudgeIndex(picks: any[], turns: string[], today: string) {
+  const last = picks.reduce((m, r) => r.album && r.week <= today && r.week > m ? r.week : m, "");
+  const limit = shiftDays(today, NUDGE_AHEAD);
+  const i = picks.findIndex((r) => !r.album && r.week > last);
+  return i >= 0 && picks[i].week <= limit && turns[i] ? i : -1;
+}
+
+/** Who has nudged the picker about that week so far (first nudger first), and whether `me` already did today. */
+async function nudgeInfo(picks: any[], turns: string[], today: string, me: string) {
+  const i = nudgeIndex(picks, turns, today);
+  if (i < 0) return null;
+  const slot = picks[i], who = turns[i];
+  const rows = await sql`select by_name, to_char(day, 'YYYY-MM-DD') as day from club.nudges
+                         where slot_id = ${slot.id} and member = ${who} order by at`;
+  const by: { name: string; n: number }[] = [];
+  for (const r of rows) {
+    const x = by.find((b) => b.name === r.by_name);
+    if (x) x.n++; else by.push({ name: r.by_name, n: 1 });
+  }
+  return { row: slot.id, date: slot.week, turn: who, total: rows.length, by,
+    mine: rows.some((r) => r.by_name === me && r.day === today) };
+}
+
+const listNames = (n: string[]) => n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
+
+async function nudge(s: Session, rowArg: unknown) {
+  const row = Number(rowArg);
+  const today = todayYmd();
+  const members = await loadMembers();
+  const picks = await sql`select id, to_char(week, 'YYYY-MM-DD') week, album, picked_by from club.albums where kind = 'pick' order by id`;
+  const turns = turnsOf(picks, rotationOf(members));
+  const i = nudgeIndex(picks, turns, today);
+  if (i < 0 || picks[i].id !== row) {
+    fail(picks.find((r) => r.id === row)?.album ? "No need, that album is already picked." : "There's nobody to nudge for that week right now.");
+  }
+  const who = turns[i], week = picks[i].week;
+  if (who === s.member) fail("You can't nudge yourself. Go pick your album!");
+  const added = await sql`insert into club.nudges (slot_id, member, by_name, day) values (${row}, ${who}, ${s.member}, ${today})
+                          on conflict do nothing returning slot_id`;
+  if (!added.length) fail(`You already nudged ${who} today. You can nudge again tomorrow.`);
+
+  const all = await sql`select by_name from club.nudges where slot_id = ${row} and member = ${who} order by at`;
+  const names = [...new Set(all.map((r) => r.by_name as string))];
+  const late = week <= today;
+  await inBackground(notify("reminders", {
+    title: `👉 ${s.member} nudged you`,
+    body: `${listNames(names)} ${names.length > 1 ? "are" : "is"} waiting on your pick for ${pretty(week)}.` +
+      (late ? " The album is late." : "") + (all.length > names.length ? ` ${all.length} nudges so far.` : ""),
+    tag: "nudge-" + row, url: "./?go=add", ttl: 24 * 3600,
+  }, { only: [who] }));
+  return getData(s);
 }
 
 /** Whose week each pick row is: its picker, a name reserved on an open week, or next in the rotation. */
@@ -866,12 +928,32 @@ async function setPushPrefs(s: Session, raw: any) {
   return prefs;
 }
 
-/** Called on a schedule by GitHub Actions (push-reminders.yml). Safe to call twice: each note goes out once. */
-async function pushCron(secretArg: unknown) {
+/** Pacific date, hour (0 to 23) and weekday (0 = Sunday, 4 = Thursday) of a moment. */
+function clubClock(at: Date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" })
+    .formatToParts(at).map((x) => [x.type, x.value]));
+  const day = `${p.year}-${p.month}-${p.day}`;
+  return { day, hour: Number(p.hour) % 24, weekday: new Date(day + "T12:00:00Z").getUTCDay() };
+}
+const RELEASE_HOURS = [9, 13];   // Thursday 9:00 to 12:59: "New Album Thursday"
+const REMIND_FROM = 18;          // Tuesday from 6 pm (and Wednesday morning, in case Tuesday's run was missed): rate + turn reminders
+const REMIND_CATCHUP_UNTIL = 12;
+
+/**
+ * Called every 15 minutes by the database (pg_cron, migration 20261216000100) and, as a backup, by
+ * GitHub Actions (push-reminders.yml). Decides from the Pacific day and hour what is due, and never
+ * sends the same note twice, so extra or late calls are harmless.
+ */
+async function pushCron(secretArg: unknown, atArg?: unknown) {
   const secret = Deno.env.get("CRON_SECRET") || "";
-  if (secret.length < 32 || String(secretArg || "") !== secret) fail("Not allowed.");
-  const today = todayYmd();
-  const weekday = new Date(today + "T12:00:00Z").getUTCDay();   // 4 = Thursday
+  const token = await kvGet("crontoken");
+  const given = String(secretArg || "");
+  const byEnv = secret.length >= 32 && given === secret;
+  const byDb = typeof token === "string" && token.length >= 32 && given === token;
+  if (!byEnv && !byDb) fail("Not allowed.");
+  const at = Deno.env.get("CLUB_TEST") && atArg ? new Date(String(atArg)) : new Date();
+  const { day: today, hour, weekday } = clubClock(at);
+  await kvSet("cronLast", { at: at.toISOString(), via: byDb ? "database" : "github" });
   const once = async (key: string) => (await sql`insert into club.kv (key, value, expires) values (${"pushsent|" + key}, 'true', now() + interval '30 days')
                                                on conflict do nothing returning key`).length > 0;
   const sent: string[] = [];
@@ -880,7 +962,10 @@ async function pushCron(secretArg: unknown) {
   const picks = await sql`select id, to_char(week, 'YYYY-MM-DD') week, album, artist, picked_by from club.albums where kind = 'pick' order by id`;
   const current = [...picks].reverse().find((r) => r.album && r.week <= today);
 
-  if (weekday === 4) {
+  const releaseTime = weekday === 4 && hour >= RELEASE_HOURS[0] && hour < RELEASE_HOURS[1];
+  const remindTime = (weekday === 2 && hour >= REMIND_FROM) || (weekday === 3 && hour < REMIND_CATCHUP_UNTIL);
+
+  if (releaseTime) {
     // New Album Thursday
     const drop = picks.find((r) => r.week === today && r.album);
     if (drop && await once("release|" + drop.id)) {
@@ -888,20 +973,20 @@ async function pushCron(secretArg: unknown) {
         tag: "album-" + drop.id, url: `./?go=album&row=${drop.id}`, ttl: 12 * 3600 });
       sent.push("release");
     }
-  } else if (current) {
-    // A nudge before the next album: whoever hasn't rated the current one yet.
+  } else if (remindTime && current) {
+    // A nudge before the next album: whoever hasn't rated the current one yet. Once per album.
     const rated = new Set((await sql`select member from club.ratings where album_id = ${current.id} and score is not null`).map((r) => r.member));
     const behind = names.filter((n) => !rated.has(n));
-    if (behind.length && await once(`remind|${current.id}|${today}`)) {
+    if (behind.length && await once(`rate|${current.id}`)) {
       await notify("reminders", { title: `Still need to rate ${current.album}`, body: "The next album drops Thursday. Get your score in.",
         tag: "remind-" + current.id, url: `./?go=rate&row=${current.id}`, ttl: 12 * 3600 }, { only: behind });
       sent.push("remind:" + behind.join(","));
     }
-    // And whoever picks for the coming Thursday, if they haven't yet.
+    // And whoever picks for the coming Thursday, if they haven't yet. Once per week and picker.
     const turns = turnsOf(picks, rotationOf(members));
     const i = picks.findIndex((r) => r.week > today);
     const next = picks[i];
-    if (next && !next.album && turns[i] && next.week <= shiftDays(today, 7) && await once(`turn|${next.id}|${today}`)) {
+    if (next && !next.album && turns[i] && next.week <= shiftDays(today, 7) && await once(`turn|${next.id}|${turns[i]}`)) {
       await notify("reminders", { title: "Your turn to pick", body: `Pick the album for ${pretty(next.week)}.`, tag: "turn", url: "./?go=add", ttl: 12 * 3600 }, { only: [turns[i]] });
       sent.push("turn:" + turns[i]);
     }
@@ -912,7 +997,7 @@ async function pushCron(secretArg: unknown) {
 
 /* ---------- dispatch ---------- */
 
-const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites", "setAlbumTheme", "setFormat"]);
+const WRITES = new Set(["submitRating", "submitPick", "removePick", "submitShare", "removeShare", "postChat", "deleteChat", "setPlatform", "setFavorites", "setAlbumTheme", "setFormat", "nudge"]);
 let liveMarked = false;
 
 async function dispatch(req: any) {
@@ -925,7 +1010,7 @@ async function dispatch(req: any) {
     case "verifyCode": return verifyCode(a[0], a[1]);
     case "useAppKey": return useAppKey(a[0]);
     case "ping": return (await sql`select 1 ok`)[0].ok;   // keep alive (Free plan pauses after a quiet week)
-    case "pushCron": return pushCron(a[0]);
+    case "pushCron": return pushCron(a[0], a[1]);
     case "pushKey": return (await vapid()).publicKey;
   }
 
@@ -959,6 +1044,7 @@ async function dispatch(req: any) {
       await sql`update club.members set platform = ${p} where name = ${s.member}`;
       return p;
     }
+    case "nudge": return nudge(s, a[0]);
     case "setFavorites": return setFavorites(s, a[0]);
     case "setAlbumTheme": return setAlbumTheme(s, a[0]);
     case "setFormat": {
