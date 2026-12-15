@@ -4209,10 +4209,11 @@ function chatListHtml() {
     var first = newStamp || prev.name !== m.name;
     var last = !next || next.name !== m.name || stamped(i + 1);
     var mine = m.name === me, big = !CHAT_GIF_RE.test(m.text) && chatIsEmoji(m.text);
-    var cls = 'msg-row' + (mine ? ' me' : '') + (first ? ' first' : '') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : '');
+    var cls = 'msg-row' + (mine ? ' me' : '') + (m.club ? ' club' : '') + (first ? ' first' : '') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : '');
     var tap = m.failed ? ' onclick="chatRetry(' + m.tmp + ')"' : (mine && m.id ? ' onclick="chatPick(this)"' : '');
     h += '<div class="' + cls + '"' + (m.id ? ' data-id="' + m.id + '"' : '') + '>';
-    if (!mine) h += last ? face(m.name, 'mini') : '<span class="gap"></span>';
+    // "Club Music" update notes (m.club) wear the app icon instead of a member's photo.
+    if (!mine) h += !last ? '<span class="gap"></span>' : m.club ? '<span class="mini clubface"><img src="icons/icon-192.png" alt=""></span>' : face(m.name, 'mini');
     h += '<div class="min0">' + (!mine && first ? '<div class="who2">' + esc(m.name) + '</div>' : '') +
       chatBubble(m.text, tap, last && !big, big) + '</div>';
     if (m.failed) h += '<button class="bang" onclick="chatRetry(' + m.tmp + ')" aria-label="Didn\'t send. Tap to try again">!</button>';

@@ -398,6 +398,21 @@ Deno.test("nudges: coming picker only, once a day each, phone note, gone once pi
   }
 });
 
+Deno.test("Club Music update notes in the chat: secret, once per key, shown as the app, admin can delete", async () => {
+  const Z = "z".repeat(40);
+  Deno.env.set("CRON_SECRET", Z);
+  await assertRejects(() => call("announce", ["nope", "hi", ""], ""), Error, "Not allowed");
+  const r = await call("announce", [Z, "New: a Nudge button on Home.", "abc123"], "");
+  assertEquals(r.posted, true);
+  assertEquals((await call("announce", [Z, "New: a Nudge button on Home.", "abc123"], "")).posted, false);
+  const chat = await call("getChat", [0, "", false], LUKE);
+  const m = chat.messages.find((x: any) => x.id === r.id);
+  assertEquals([m.name, m.club, m.text], ["Club Music", true, "New: a Nudge button on Home."]);
+  assert(chat.messages.filter((x: any) => !x.club).every((x: any) => x.name && x.name !== "Club Music"));
+  await assertRejects(() => call("deleteChat", [r.id], LUKE), Error, "only delete your own");
+  assertEquals(await call("deleteChat", [r.id], JON), true);    // Jonathan is an admin
+});
+
 Deno.test("songLinks, avatars, platform", async () => {
   const d = await call("getData");
   const added = d.albums[0];

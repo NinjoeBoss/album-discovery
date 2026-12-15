@@ -790,7 +790,9 @@ async function getChat(s: Session, sinceArg: unknown, gen: unknown, here?: unkno
   const [[{ last }], g] = await Promise.all([sql`select coalesce(max(id), 0)::int last from club.chat`, chatGen()]);
   if (String(gen || "") !== g) since = 0;
   if (since && since >= last) return { last, gen: g, messages: [], full: false };
-  const rowOf = (r: any) => ({ id: Number(r.id), time: new Date(r.at).getTime(), name: r.name, text: r.text });
+  const rowOf = (r: any) => r.kind === "club"
+    ? { id: Number(r.id), time: new Date(r.at).getTime(), name: CLUB_NAME, club: true, text: r.text }
+    : { id: Number(r.id), time: new Date(r.at).getTime(), name: r.name, text: r.text };
   if (since) {
     const fresh = await sql`select * from club.chat where id > ${since} and text <> '' order by id limit ${CHAT_LOAD + 1}`;
     if (fresh.length <= CHAT_LOAD) return { last, gen: g, messages: fresh.map(rowOf), full: false };
@@ -812,6 +814,31 @@ async function postChat(s: Session, textArg: unknown) {
     await inBackground(notify("chat", { title: s.member, body: chatPreview(text), tag: "chat", url: "./?go=chat", urgency: "high" }, { except: s.member }));
     return msg;
   });
+}
+
+/**
+ * App update notes from "Club Music" (posted by the club-update.yml workflow after a change goes
+ * live). Needs CRON_SECRET. `key` (say the commit) makes a rerun post nothing new.
+ */
+const CLUB_NAME = "Club Music";
+async function announce(secretArg: unknown, textArg: unknown, keyArg: unknown) {
+  const secret = Deno.env.get("CRON_SECRET") || "";
+  if (secret.length < 32 || String(secretArg || "") !== secret) fail("Not allowed.");
+  const text = String(textArg ?? "").replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!text) fail("Type a message first.");
+  if (text.length > CHAT_MAX) fail(`Keep messages under ${CHAT_MAX} characters.`);
+  const key = String(keyArg ?? "").trim().slice(0, 100);
+  if (key) {
+    const fresh = await sql`insert into club.kv (key, value) values (${"announce|" + key}, 'true') on conflict do nothing returning key`;
+    if (!fresh.length) return { posted: false, reason: "already posted for " + key };
+  }
+  const msg = await locked(async (tx) => {
+    const [r] = await tx`insert into club.chat (id, kind, name, text) select coalesce(max(id), 0) + 1, 'club', null, ${text} from club.chat returning id, at`;
+    return { id: Number(r.id), time: new Date(r.at).getTime(), name: CLUB_NAME, club: true, text };
+  });
+  await inBackground(chatPing(msg.id));
+  await inBackground(notify("chat", { title: CLUB_NAME, body: chatPreview(text), tag: "chat", url: "./?go=chat" }));
+  return { posted: true, id: msg.id };
 }
 
 async function deleteChat(s: Session, idArg: unknown) {
@@ -1011,6 +1038,7 @@ async function dispatch(req: any) {
     case "useAppKey": return useAppKey(a[0]);
     case "ping": return (await sql`select 1 ok`)[0].ok;   // keep alive (Free plan pauses after a quiet week)
     case "pushCron": return pushCron(a[0], a[1]);
+    case "announce": return announce(a[0], a[1], a[2]);
     case "pushKey": return (await vapid()).publicKey;
   }
 

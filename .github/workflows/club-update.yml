@@ -1,0 +1,36 @@
+# Posts an app update note in the club chat as "Club Music" (not as any member), and
+# buzzes everyone who has chat notifications on. Run it after a change goes live:
+#   gh api -X POST repos/NinjoeBoss/album-discovery/actions/workflows/club-update.yml/dispatches \
+#     -f ref=main -f 'inputs[message]=...' -f 'inputs[key]=<commit>'
+# `key` (optional, e.g. the commit) makes a second run with the same key post nothing.
+name: Club Music update
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: What changed, written for the club (up to 500 characters)
+        required: true
+      key:
+        description: Optional id so the same note is never posted twice (e.g. the commit)
+        required: false
+        default: ''
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      MESSAGE: ${{ inputs.message }}
+      KEY: ${{ inputs.key }}
+    steps:
+      - name: Post in the club chat
+        run: |
+          cron=$(printf 'club-music-cron|%s' "$SUPABASE_DB_PASSWORD" | sha256sum | cut -c1-64)
+          echo "::add-mask::$cron"
+          body=$(python3 -c 'import json,os,sys; print(json.dumps({"action":"announce","args":[sys.argv[1], os.environ["MESSAGE"].replace("\\n", "\n"), os.environ["KEY"]]}))' "$cron")
+          out=$(curl -sS --max-time 60 -H 'Content-Type: text/plain' -d "$body" "https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/api")
+          echo "$out"
+          echo "$out" | grep -q '"ok":true' || { echo "::error title=Club Music update::$out"; exit 1; }
+          echo "::notice title=Club Music update::$out"

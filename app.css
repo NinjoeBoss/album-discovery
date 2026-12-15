@@ -876,6 +876,9 @@
   .chat .msg-row:not(.me) { gap: 12px; } /* room for the tail's hook so it never nicks the face */
   .chat .bub.big { background: none !important; padding: 0 2px; font-size: 44px; line-height: 1.15; }
   .chat .who2 { font-size: var(--t-xs); font-weight: 400; color: var(--muted); margin: 0 0 2px 12px; }
+  /* "Club Music" app update notes */
+  .chat .clubface { background: var(--plum); }
+  .chat .msg-row.club .who2 { color: var(--plum-text); font-weight: 700; }
   .chat .rcpt { align-self: flex-end; font-size: var(--t-xs); font-weight: 500; color: var(--muted); margin: 4px 8px 0 0; }
   .chat .rcpt.c-err { color: var(--err-text); }
   /* each message's time sits just past the right edge; dragging the list left slides it (and your bubbles) in */
