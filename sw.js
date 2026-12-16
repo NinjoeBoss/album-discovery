@@ -1,7 +1,7 @@
 /* Club Music service worker: makes the app open fast and work offline.
  * Bump VERSION whenever index.html, app.css or app.js changes so phones pick up the new copy,
  * and use the same value in index.html's app.css?v= and app.js?v= links (a test checks they match). */
-var VERSION = 'ad-v144';
+var VERSION = 'ad-v145';
 var SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -97,10 +97,11 @@ self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
   // iPhone needs every push to show something, or it stops delivering them.
-  // A chat note means the open app (if any) should fetch right away, not wait for its next check.
-  var tell = d.tag === 'chat' ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    list.forEach(function (c) { c.postMessage({ type: 'chat' }); });
-  }) : Promise.resolve();
+  // Tell the open app (if any) too: a chat note means fetch the chat now, anything else (a rating, a pick, a nudge)
+  // means its numbers are behind, so it pulls fresh ones now or as soon as it's back on screen.
+  var tell = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    list.forEach(function (c) { c.postMessage({ type: d.tag === 'chat' ? 'chat' : 'data' }); });
+  }).catch(function () {}); // the notification shows no matter what
   e.waitUntil(tell.then(function () { return self.registration.showNotification(d.title || 'Club Music', {
     body: d.body || '',
     tag: d.tag || undefined,

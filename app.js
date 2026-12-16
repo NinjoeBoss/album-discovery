@@ -624,6 +624,10 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   var d = e.data || {};
   if (d.type === 'chat') { liveNudge(); return; }
   if (d.type === 'update') { updateNote(); return; }
+  if (d.type === 'data') { // a rating, pick or reminder notification arrived: the numbers on this phone are behind
+    if (document.hidden || !D || !storeGet('ad.session')) dataStale = true; else refresh(false);
+    return;
+  }
   if (d.type !== 'go') return;
   pendingGo = parseGo(d.url);
   runPendingGo();
@@ -1931,44 +1935,63 @@ function procrastinator(list) {
 
 /* ---------- album detail ---------- */
 
+/* The album page that's open, as it was built, so fresh numbers can go into it in place (albumFresh). */
+var albumShown = null;
 function openAlbum(row) {
   var a = albumByRow(row); if (!a) return;
   var fromMember = memberOpen; memberOpen = null; // opened from a profile: offer a way back to it
-  var r = rankOf(a);
-  var soon = a.date && a.date > D.today;
-  var medal = r && r <= 3 ? ' · ' + ['Gold', 'Silver', 'Bronze'][r - 1] : '';
-  var hid = veiled(a);
+  var p = albumParts(a);
   // The top bar stays put while the page scrolls under it (albumScroll): clear over the art, then solid with the title in it.
   var h = '<div class="abar">' +
     (fromMember ? '<button class="pback" onclick="openMember(\'' + jsq(fromMember) + '\')">‹<span class="pbn"> ' + esc(fromMember) + '\'s profile</span></button>' : '') +
     '<div class="abt" aria-hidden="true">' + esc(a.album) + '</div>' +
     '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button></div><div class="mhero">' + artFor(a) +
-    '<div class="mhead"><h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + '</div>' +
+    p.head + p.tiles + '</div>' + p.rest;
+  albumShown = { row: a.row, from: fromMember, head: p.head, tiles: p.tiles, rest: p.rest, keys: p.keys };
+  document.getElementById('modal').innerHTML = h;
+  openScrim(true);
+  albumGlow(a);
+  coverTilt();
+  motionCover(a);
+  runCounts(document.getElementById('modal'));
+  loadSongLinks(a);
+}
+/* An album page in pieces: the title block, the tiles under it, and everything below the art (ratings, song picks,
+   buttons). keys: one per member (their score, comment, and whether it's hidden), to tell whose rating changed;
+   the "vs group" bit moves with every new score, so it doesn't count. */
+function albumParts(a) {
+  var r = rankOf(a);
+  var soon = a.date && a.date > D.today;
+  var medal = r && r <= 3 ? ' · ' + ['Gold', 'Silver', 'Bronze'][r - 1] : '';
+  var hid = veiled(a);
+  var head = '<div class="mhead"><h2>' + albumLink(a) + '</h2><div class="by">' + artistLink(a) + '</div>' +
       ((a.genre || a.year) ? '<div class="ameta">' + [a.genre, a.year].filter(Boolean).map(esc).join(' · ') + '</div>' : '') +
-      '<div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div></div>' +
-    '<div class="mbody"><div class="tiles"><div class="tile" style="background:' + color(a.pickedBy) + '"><b>' + (a.shared ? 'Shared by' : 'Picked by') + '</b><span class="who2">' + face(a.pickedBy, 'mini') + esc(a.pickedBy) + '</span></div>' +
+      '<div class="eyebrow">' + (a.shared ? 'Heard it before · shared ' + esc(fmtDate(a.date, true)) : esc(a.season) + ' · ' + (soon ? 'Coming ' : 'Picked ') + esc(fmtDate(a.date, true))) + '</div></div>';
+  var tiles = '<div class="mbody"><div class="tiles"><div class="tile" style="background:' + color(a.pickedBy) + '"><b>' + (a.shared ? 'Shared by' : 'Picked by') + '</b><span class="who2">' + face(a.pickedBy, 'mini') + esc(a.pickedBy) + '</span></div>' +
     '<div class="tile"><b>Group avg</b><span>' + (a.avg == null ? 'Not rated yet' : hid ? 'Hidden until you rate' : cnt(a.avg) + ' <span class="stars">' + stars(a.avg) + '</span>') + '</span></div>' +
     (a.shared ? '<div class="tile"><b>Alongside</b><span>' + esc((shareMain(a) || {}).album || 'That week\'s pick') + '</span></div>'
-      : '<div class="tile"><b>' + esc(a.season) + ' rank</b><span>' + (hid ? 'Hidden until you rate' : r ? '#' + r + ' of ' + (seasonRanks[a.season] || []).length + medal : a.avg != null ? 'Starts at ' + MIN_RANKED + ' rated' : 'Not ranked yet') + '</span></div>') + '</div></div></div>';
+      : '<div class="tile"><b>' + esc(a.season) + ' rank</b><span>' + (hid ? 'Hidden until you rate' : r ? '#' + r + ' of ' + (seasonRanks[a.season] || []).length + medal : a.avg != null ? 'Starts at ' + MIN_RANKED + ' rated' : 'Not ranked yet') + '</span></div>') + '</div></div>';
+  var rows = [], keys = [], h = '';
 
   if (!soon) {
-    h += '<div class="ml0 section-title">Ratings</div>' + (hid ? veilBox(a) : '') + '<table class="rt">';
     D.members.forEach(function (m) {
       var v = a.ratings[m];
       var extra = '';
+      keys.push(JSON.stringify([hid && m !== rateState.member, v, a.comments[m] || '']));
       if (hid && m !== rateState.member) {
-        h += '<tr><td class="n" style="background:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' +
-          (v == null ? '<span class="muted">Not rated</span>' : '<span class="hidr">Rated ✓</span>') + '</b></td></tr>';
+        rows.push('<tr><td class="n" style="background:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' +
+          (v == null ? '<span class="muted">Not rated</span>' : '<span class="hidr">Rated ✓</span>') + '</b></td></tr>');
         return;
       }
       if (a.comments[m]) extra += '<div class="take"><span class="said">' + esc(a.comments[m]) + '</span></div>';
-      h += '<tr><td class="n" style="background:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' + (v == null ? '<span class="muted">Not rated</span>' : num(v)) + '</b> <span class="stars">' + stars(v) + '</span>' +
-        (v != null && a.avg != null ? ' <span class="muted">' + (v - a.avg >= 0 ? '+' : '') + (v - a.avg).toFixed(1) + ' vs group</span>' : '') + extra + '</td></tr>';
+      rows.push('<tr><td class="n" style="background:' + color(m) + '" onclick="openMember(\'' + jsq(m) + '\')"><span class="nm">' + face(m, 'tiny') + esc(m) + '</span></td><td><b>' + (v == null ? '<span class="muted">Not rated</span>' : num(v)) + '</b> <span class="stars">' + stars(v) + '</span>' +
+        (v != null && a.avg != null ? ' <span class="muted">' + (v - a.avg >= 0 ? '+' : '') + (v - a.avg).toFixed(1) + ' vs group</span>' : '') + extra + '</td></tr>');
     });
     var mine = rateState.member ? a.ratings[rateState.member] : null;
     var rm = (canRemove(a) ? '<button class="btn danger" onclick="confirmRemove(' + a.row + ')">Remove album</button>' : '') +
       (canRemoveShare(a) ? '<button class="btn danger" onclick="confirmRemoveShare(' + a.row + ')">Remove share</button>' : '');
-    h += '</table>' + (hid ? '' : songPicks(a)) + (rm ? '<div class="actions">' + rm + '</div>' : '') +
+    h += '<div class="ml0 section-title">Ratings</div>' + (hid ? veilBox(a) : '') + '<table class="rt">' + rows.join('') +
+      '</table>' + (hid ? '' : songPicks(a)) + (rm ? '<div class="actions">' + rm + '</div>' : '') +
       (a.shared ? '<div class="phint">A bonus album ' + esc(a.pickedBy) + ' already knows. Rate it if you like; it doesn\'t count toward the leaderboard.</div>' : '') +
       // Pinned to the bottom of the screen while you scroll the ratings and comments.
       '<div class="rate-dock"><button class="btn primary' + (mine != null ? ' mine' : '') + '" onclick="closeAlbum();goRate(' + a.row + ')">' +
@@ -1978,14 +2001,46 @@ function openAlbum(row) {
       (a.pickedBy === rateState.member ? '<button class="btn ghost" onclick="closeAlbum();startChange(' + a.row + ')">Change my pick</button>' : '') +
       '<button class="btn danger" onclick="confirmRemove(' + a.row + ')">Remove album</button></div>';
   }
-  document.getElementById('modal').innerHTML = h;
-  openScrim(true);
-  albumGlow(a);
-  coverTilt();
-  motionCover(a);
-  runCounts(document.getElementById('modal'));
-  loadSongLinks(a);
+  return { head: head, tiles: tiles, rest: h, keys: keys };
 }
+/* Fresh numbers came in while an album page is open (a notification opens it from the copy saved on the phone,
+   then the app checks the server). Put the new tiles, ratings and song picks in place without rebuilding the art
+   or moving the scroll, and give whatever changed a short gold glow so it's easy to spot. */
+function albumFresh() {
+  var s = document.getElementById('scrim'), m = document.getElementById('modal'), was = albumShown;
+  if (!was || !s.classList.contains('on') || s.classList.contains('closing') || !s.classList.contains('albumview')) return;
+  var a = albumByRow(was.row);
+  if (!a) return; // removed in the meantime: leave the page as it is
+  var p = albumParts(a);
+  if (p.head !== was.head) {
+    // A changed pick (new title or date): build the whole page again, at the same spot.
+    var y = s.scrollTop;
+    memberOpen = was.from; openAlbum(a.row);
+    s.scrollTop = y; albumLayout(); albumScroll();
+    return;
+  }
+  if (p.tiles === was.tiles && p.rest === was.rest) return;
+  var hero = m.querySelector('.mhero');
+  if (!hero) return;
+  if (p.tiles !== was.tiles) {
+    var old = hero.querySelector('.mbody');
+    var before = htmlBits(was.tiles).querySelectorAll('.tile'), after = htmlBits(p.tiles).querySelectorAll('.tile');
+    if (old) { old.insertAdjacentHTML('afterend', p.tiles); hero.removeChild(old); }
+    Array.prototype.forEach.call(hero.querySelectorAll('.mbody .tile'), function (t, i) {
+      if (!before[i] || !after[i] || before[i].outerHTML !== after[i].outerHTML) t.classList.add('fresh');
+    });
+  }
+  if (p.rest !== was.rest) {
+    while (hero.nextSibling) m.removeChild(hero.nextSibling);
+    m.insertAdjacentHTML('beforeend', p.rest);
+    var trs = m.querySelectorAll('table.rt tr');
+    p.keys.forEach(function (k, i) { if (k !== was.keys[i] && trs[i]) trs[i].classList.add('fresh'); });
+    loadSongLinks(a);
+  }
+  was.tiles = p.tiles; was.rest = p.rest; was.keys = p.keys;
+  albumLayout(); albumScroll();
+}
+function htmlBits(html) { var t = document.createElement('template'); t.innerHTML = html; return t.content; }
 /* Every song someone picked as a favorite or least favorite, in track order, with whose pick it was. */
 function songPicks(a) {
   var picks = {}, order = [];
@@ -2510,7 +2565,7 @@ function openScrim(isAlbum) {
   s.classList.remove('closing');
   m.classList.toggle('album', !!isAlbum);
   s.classList.toggle('albumview', !!isAlbum); // album popups fill the screen, art first
-  if (!isAlbum) { m.classList.remove('glowing'); m.style.minHeight = ''; }
+  if (!isAlbum) { m.classList.remove('glowing'); m.style.minHeight = ''; albumShown = null; }
   s.classList.add('on');
   s.scrollTop = 0;
   if (isAlbum) { albumLayout(); albumScroll(); } else s.classList.remove('sda');
@@ -2524,16 +2579,22 @@ function closeAlbum(swipedMs) {
   if (popupOpen) { popupOpen = false; syncBack(); }
   stopMotion();
   homeMotionPause(false);
+  albumShown = null;
   if (!s.classList.contains('on')) return;
   if (typeof swipedMs === 'number') {
     clearTimeout(closeTimer);
-    closeTimer = setTimeout(function () { s.classList.remove('on', 'closing'); }, swipedMs);
+    closeTimer = setTimeout(function () { s.classList.remove('on', 'closing'); scrimGone(); }, swipedMs);
     return;
   }
-  if (calm()) { s.classList.remove('on'); return; }
+  if (calm()) { s.classList.remove('on'); scrimGone(); return; }
   s.classList.add('closing');
   clearTimeout(closeTimer);
-  closeTimer = setTimeout(function () { s.classList.remove('on', 'closing'); }, 220);
+  closeTimer = setTimeout(function () { s.classList.remove('on', 'closing'); scrimGone(); }, 220);
+}
+/* The popup is gone. If fresh numbers came in while it covered the page, draw the page again now
+   (refresh leaves a covered page alone, see viewStale). */
+function scrimGone() {
+  if (viewStale && D && safeToRedraw()) show(view);
 }
 document.getElementById('scrim').addEventListener('click', function (e) { if (e.target.id === 'scrim') closeAlbum(); });
 
@@ -3657,6 +3718,7 @@ function show(v, quiet) { // quiet: a swipe already slid the page in, so skip th
     b.classList.toggle('on', b.dataset.v === tab);
     if (b.dataset.v === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  viewStale = false; // drawn from the newest numbers
   var app = document.getElementById('app');
   app.classList.remove('enter');
   // Go to the top before the new tab goes in. Swapping a long page for a short one while scrolled down makes the
@@ -4637,7 +4699,9 @@ window.addEventListener('online', function () { if (D && storeGet('ad.session'))
 function localToday() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function safeToRedraw() { return !document.getElementById('scrim').classList.contains('on') && ['home', 'albums', 'stats'].indexOf(view) >= 0; }
 
-/* Fresh numbers from the sheet. Redraws only pages where nobody is typing. */
+/* Fresh numbers from the sheet. Redraws only pages where nobody is typing.
+   viewStale: new numbers came in but the page was left as it was (a popup covered it); closing the popup draws it. */
+var viewStale = false;
 function refresh(first) {
   var badge = document.getElementById('syncing');
   // Supabase usually answers in well under half a second; only show the sweep when it's actually slow, so the
@@ -4652,6 +4716,7 @@ function refresh(first) {
     // rather than rebuild it, which made covers and photos blink.
     if (!first && before && storeGet('ad.data') === before) { runPendingGo(); return; }
     if (first || safeToRedraw()) show(view);
+    else { viewStale = true; albumFresh(); } // a popup or a half typed form is up: update the album page in place, the rest once it closes
     runPendingGo();
     if (first) setTimeout(flowOrient, 0); // opened the app already sideways
   }, function (e) {
@@ -4702,11 +4767,12 @@ function start() {
   pushSync();
 }
 
-/* Coming back to the app after a while: pull fresh numbers. */
-var lastHidden = 0;
+/* Coming back to the app after a while, or after a notification about a rating or pick came in while it was
+   put away (dataStale, set by the service worker's note): pull fresh numbers. */
+var lastHidden = 0, dataStale = false;
 document.addEventListener('visibilitychange', function () {
   if (document.hidden) { lastHidden = Date.now(); return; }
-  if (D && storeGet('ad.session') && Date.now() - lastHidden > 60000) refresh(false);
+  if (D && storeGet('ad.session') && (dataStale || Date.now() - lastHidden > 60000)) { dataStale = false; refresh(false); }
 });
 
 /* A newer copy of the app was saved in the background (the app opens from its saved copy so it never waits on

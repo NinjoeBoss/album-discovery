@@ -495,6 +495,15 @@
   table.rt { width: 100%; border-collapse: collapse; margin-top: 12px; }
   table.rt td { padding: 8px 8px; border-top: 1px solid var(--band); font-size: var(--t-base); vertical-align: top; }
   table.rt td.n { font-weight: 700; border-radius: var(--r-sm); white-space: nowrap; }
+  /* A rating or tile that just changed while the album page was open (albumFresh in app.js): a soft gold wash behind
+     it that fades out. Opacity only, so it runs at the screen's full rate; Animations off leaves it hidden. */
+  table.rt tr.fresh > td:not(.n), .tile.fresh { position: relative; z-index: 0; }
+  table.rt tr.fresh > td:not(.n)::after, .tile.fresh::after {
+    content: ''; position: absolute; inset: 2px 0; z-index: -1; border-radius: var(--r-sm); background: var(--gold);
+    opacity: 0; pointer-events: none; animation: freshWash 2.4s ease-out;
+  }
+  .tile.fresh::after { inset: 0; border-radius: inherit; }
+  @keyframes freshWash { 0%, 25% { opacity: .22; } 100% { opacity: 0; } }
   .take { font-size: var(--t-md); color: var(--muted); margin-top: 4px; }
   .take .said { font-style: italic; color: var(--ink); }
   .songs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
