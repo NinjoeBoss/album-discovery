@@ -38,6 +38,16 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
           pip install -q requests m3u8 numpy scipy pillow
+      - name: Probe
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          pip install -q 'psycopg[binary]'
+          export DB_URL=$(bash .github/scripts/supabase_db_url.sh); echo "::add-mask::$DB_URL"
+          python supabase/scripts/zz_probe.py
+          exit 1
       - name: Test download (albums with motion art)
         run: |
           python supabase/scripts/motion.py --test https://music.apple.com/us/album/spooky/311187779 \
