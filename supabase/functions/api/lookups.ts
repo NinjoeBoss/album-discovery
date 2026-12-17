@@ -90,6 +90,31 @@ function titleHit(name: unknown, q: string) {
   return words.every((w) => n.includes(w)) || (b.length >= 3 && q.includes(b));
 }
 
+/** Words a note can hold and still leave the release the album itself ("(Deluxe)", "[Explicit]", "(2019 Remaster)"). */
+const EDITION_WORDS = new Set(["deluxe", "remaster", "remastered", "edition", "version", "anniversary", "expanded", "explicit",
+  "clean", "bonus", "track", "tracks", "special", "super", "complete", "the", "th", "ep", "single"]);
+const editionNote = (n: string) => n.split(" ").every((w) => EDITION_WORDS.has(w) || /^\d+(st|nd|rd|th)?$/.test(w));
+
+/**
+ * How closely a release answers the search: 0 = the exact title, by an artist the search also names
+ * ("bangarang skrillex"); 1 = the exact title; 2 = only contains the words. A note like
+ * "(Skrillex Dubstep Piano)" or "[Karaoke Version]" makes it a different release, not an exact title.
+ */
+function matchTier(name: unknown, artist: unknown, q: string): number {
+  const raw = String(name || "").replace(/\s-\s(Single|EP)$/i, "").replace(/\s+EP$/i, "").trim();
+  const b = baseTitle(raw);
+  if (!b || !q) return 2;
+  const notes = [...raw.matchAll(/[\(\[]([^\)\]]*)[\)\]]/g)].map((m) => norm(m[1]));
+  if (notes.some((n) => n && !editionNote(n))) return 2;
+  const qw = q.split(" "), bw = b.split(" ");
+  if (!bw.every((w) => qw.includes(w))) return 2;
+  // "bangarang ep" or "bangarang album" still asks for Bangarang.
+  const rest = qw.filter((w) => !bw.includes(w) && !["ep", "lp", "album", "single", "by"].includes(w));
+  if (!rest.length) return 1;
+  const who = norm(artist).split(" ");
+  return rest.every((w) => who.includes(w)) ? 0 : 2;
+}
+
 /** Albums named by Apple's song index (each song lists its album), for albums the album index misses. */
 async function albumsFromSongs(query: string, q: string): Promise<Item[]> {
   try {
@@ -159,11 +184,13 @@ export async function searchAlbums(query: string) {
   } catch { /* keep the plain results */ }
 
   // Apple's album index sometimes leaves out albums that are in the store (Midnight Marauders by
-  // A Tribe Called Quest never came back). When nothing found carries the searched title, look
-  // through Apple's song index (every song names its album) and then Spotify's album search.
-  // A variant (instrumentals, karaoke, a tribute) with the title doesn't count as finding it.
+  // A Tribe Called Quest never came back; Bangarang by Skrillex didn't either, while a piano cover
+  // called "Bangarang (Skrillex Dubstep Piano)" did). Unless a release with exactly the searched
+  // title was found, also look through Apple's song index (every song names its album) and then
+  // Spotify's album search. A variant (instrumentals, karaoke, a tribute) doesn't count as finding it.
   const realHit = (it: Item) => titleHit(it.collectionName, q) && !unwantedVariant(it.collectionName, query);
-  if (q && !items.some(realHit)) {
+  const exactHit = (it: Item) => matchTier(it.collectionName, it.artistName, q) < 2 && !unwantedVariant(it.collectionName, query);
+  if (q && !items.some(exactHit)) {
     const have = new Set(items.map((it) => norm(it.collectionName) + "|" + norm(it.artistName)));
     const found: Item[] = [];
     const add = (list: Item[]) => {
@@ -177,12 +204,12 @@ export async function searchAlbums(query: string) {
     const [fromSongs, fromSpotify] = await Promise.all([albumsFromSongs(query, q), spotifyAlbumSearch(query)]);
     add(fromSongs);
     // Spotify only fills in what Apple still doesn't have (its covers and links work the same in the app).
-    add(fromSongs.some(realHit) ? fromSpotify.filter(realHit) : fromSpotify);
+    add(fromSongs.some(exactHit) ? fromSpotify.filter(exactHit) : fromSongs.some(realHit) ? fromSpotify.filter(realHit) : fromSpotify);
     // Put them first: Apple's 50 near misses would otherwise push them past the 20 shown.
     items = [...found, ...items];
   }
 
-  const seen = new Set<string>(), out: (Item & { _base: string; _i: number })[] = [];
+  const seen = new Set<string>(), out: (Item & { _base: string; _i: number; _tier: number })[] = [];
   items.forEach((it, i) => {
     if (!it.collectionName) return;
     const raw = String(it.collectionName);
@@ -195,16 +222,24 @@ export async function searchAlbums(query: string) {
       album: name, artist: String(it.artistName || ""), year: String(it.releaseDate || "").slice(0, 4),
       cover: it.artworkUrl100 ? big(it.artworkUrl100) : String(it.spotifyCover || ""), tracks: it.trackCount || 0, kind, id: Number(it.collectionId) || 0,
       _base: baseTitle(raw) + "|" + norm(it.artistName), _i: i,
+      _tier: unwantedVariant(raw, query) ? 2 : matchTier(raw, it.artistName, q),
     });
   });
 
-  // Keep each album's editions together, in the order the first one was found, original first.
-  const firstAt = new Map<string, number>();
-  out.forEach((x, i) => { if (!firstAt.has(x._base)) firstAt.set(x._base, i); });
+  // Exact titles first (by an artist the search names, then anyone's), so a release named just what was
+  // typed is never pushed past the 20 shown by albums that only contain the words, even when Apple
+  // calls it an EP or a single. Then albums before EPs and singles. Each album's editions stay
+  // together, in the order the first one was found, original first.
+  const firstAt = new Map<string, number>(), groupTier = new Map<string, number>();
+  out.forEach((x, i) => {
+    if (!firstAt.has(x._base)) firstAt.set(x._base, i);
+    groupTier.set(x._base, Math.min(groupTier.get(x._base) ?? 2, x._tier));
+  });
+  const tier = (x: Item) => groupTier.get(x._base)!;
   const rank = (x: Item) => (x.kind === "Album" ? 0 : 1);
   const odd = (x: Item) => (unwantedVariant(x.album, query) ? 2 : 0) + (EXTRAS.test(norm(x.album)) ? 1 : 0);
-  out.sort((x, y) => rank(x) - rank(y) || firstAt.get(x._base)! - firstAt.get(y._base)! || odd(x) - odd(y) || x._i - y._i);
-  return out.slice(0, 20).map(({ _base, _i, ...x }) => x);
+  out.sort((x, y) => tier(x) - tier(y) || rank(x) - rank(y) || firstAt.get(x._base)! - firstAt.get(y._base)! || odd(x) - odd(y) || x._i - y._i);
+  return out.slice(0, 20).map(({ _base, _i, _tier, ...x }) => x);
 }
 
 /* ---------- cover ---------- */

@@ -82,3 +82,58 @@ Deno.test("a normal search that finds the album doesn't ask anyone else", async 
   assert(spotifyCalls === 0, "Spotify was asked");
   assert(list.length === 1 && list[0].album === "In Rainbows", "unexpected results: " + JSON.stringify(list));
 });
+
+// Case from a real miss (Dec 16, 2026): Nathan couldn't find Bangarang by Skrillex. Apple's album index
+// returned covers and karaoke copies with "Bangarang" in the name, but not Skrillex's release, and since a
+// piano cover carried the title, the song index was never asked.
+const SKRILLEX = "Skrillex";
+const bangSong = (name: string) => ({
+  wrapperType: "track", kind: "song", trackName: name, collectionId: 491596645, collectionName: "Bangarang - EP",
+  artistName: SKRILLEX, artistId: 356545647, artworkUrl100: cover(7), trackCount: 7, releaseDate: "2011-12-23T08:00:00Z",
+  collectionExplicitness: "explicit",
+});
+const coverHits = () => [
+  { wrapperType: "collection", collectionId: 760198771, collectionName: "Bangarang (Skrillex Dubstep Piano) - Single",
+    artistName: "Norman Dück", artistId: 696301264, artworkUrl100: cover(8), trackCount: 1, releaseDate: "2013-11-20" },
+  { wrapperType: "collection", collectionId: 677724610, collectionName: "Bangarang (In the Style of Skrillex & Sirah) [Karaoke Version] - Single",
+    artistName: "Karaoke Hit Machine", artistId: 575313985, artworkUrl100: cover(9), trackCount: 1, releaseDate: "2013-08-01" },
+  ...Array.from({ length: 30 }, (_, i) => ({
+    wrapperType: "collection", collectionId: 2000 + i, collectionName: "Bangarang Nights " + i,
+    artistName: "Someone " + i, artistId: 800 + i, artworkUrl100: cover(i), trackCount: 10, releaseDate: "2020-01-01" })),
+];
+
+Deno.test("a cover that carries the title doesn't stop the search for the real release (Bangarang)", async () => {
+  albumHits = coverHits();
+  songHits = [bangSong("Bangarang (feat. Sirah)"), bangSong("Kyoto (feat. Sirah)")];
+  spotifyAlbums = [];
+  for (const term of ["bangarang", "bangarang skrillex", "Bangarang EP"]) {
+    const list = await searchAlbums(term);
+    assert(list[0].album === "Bangarang" && list[0].artist === SKRILLEX && list[0].id === 491596645,
+      `${term}: Skrillex's Bangarang not first: ` + JSON.stringify(list[0]));
+    assert(list[0].kind === "EP", "should still be marked as an EP");
+    assert(list.filter((x) => x.album === "Bangarang" && x.artist === SKRILLEX).length === 1, `${term}: listed more than once`);
+  }
+});
+
+Deno.test("an exact-title EP isn't pushed past the 20 shown by albums that only contain the words", async () => {
+  albumHits = [...coverHits().slice(2),
+    { wrapperType: "collection", collectionId: 491596645, collectionName: "Bangarang - EP", artistName: SKRILLEX,
+      artistId: 356545647, artworkUrl100: cover(7), trackCount: 7, releaseDate: "2011-12-23", collectionExplicitness: "explicit" }];
+  songHits = [];
+  spotifyCalls = 0;
+  const list = await searchAlbums("bangarang");
+  assert(spotifyCalls === 0, "found by Apple's album index, so Spotify shouldn't be asked");
+  assert(list[0].id === 491596645, "exact title not first: " + JSON.stringify(list[0]));
+});
+
+Deno.test("the artist named in the search wins among releases with the same title", async () => {
+  albumHits = [
+    { wrapperType: "collection", collectionId: 1, collectionName: "Bangarang", artistName: "Other Band", artistId: 9,
+      artworkUrl100: cover(1), trackCount: 9, releaseDate: "2019-01-01" },
+    { wrapperType: "collection", collectionId: 491596645, collectionName: "Bangarang - EP", artistName: SKRILLEX,
+      artistId: 356545647, artworkUrl100: cover(7), trackCount: 7, releaseDate: "2011-12-23" },
+  ];
+  songHits = [];
+  const list = await searchAlbums("bangarang skrillex");
+  assert(list[0].id === 491596645, "Skrillex's copy not first: " + JSON.stringify(list[0]));
+});
