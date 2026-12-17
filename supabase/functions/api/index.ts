@@ -881,7 +881,8 @@ async function storage(method: string, path: string, body?: unknown) {
   if (!st) fail("Photos aren't set up on the server yet.");
   const headers: Record<string, string> = { "Content-Type": "application/json", apikey: st!.key };
   if (st!.key.startsWith("eyJ")) headers.Authorization = "Bearer " + st!.key;
-  const r = await fetch(st!.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+  // Storage refuses a JSON request with an empty body ("Body cannot be empty"), so a POST always sends at least {}.
+  const r = await fetch(st!.base + path, { method, headers, body: JSON.stringify(body === undefined ? {} : body), signal: AbortSignal.timeout(8000) });
   const txt = await r.text();
   if (!r.ok) { console.error("storage", method, path.replace(/[0-9a-f-]{36}/, "…"), r.status, txt.slice(0, 300)); fail("Couldn't reach photo storage. Try again in a moment."); }
   return txt ? JSON.parse(txt) : null;

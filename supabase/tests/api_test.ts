@@ -182,6 +182,8 @@ Deno.test("chat photos: upload link, post, signed link, delete", async () => {
     if (!url.startsWith("https://abc.supabase.co/storage/v1/")) return before(input, init);
     const path = url.slice("https://abc.supabase.co/storage/v1".length), body = init?.body ? JSON.parse(init.body) : null;
     calls.push(init.method + " " + path.replace(/[0-9a-f-]{36}/, "ID"));
+    // Real Storage refuses a JSON request with no body (400 "Body cannot be empty").
+    if (init.headers["Content-Type"] === "application/json" && !init.body) return Response.json({ statusCode: "400", error: "FST_ERR_CTP_EMPTY_JSON_BODY", message: "Body cannot be empty when content-type is set to 'application/json'" }, { status: 400 });
     assertEquals(init.headers.apikey, "eyJservice"); assertEquals(init.headers.Authorization, "Bearer eyJservice");
     let m = /^\/object\/upload\/sign\/club-photos\/(chat\/[0-9a-f-]{36}\.jpg)$/.exec(path);
     if (m) return Response.json({ url: `/object/upload/sign/club-photos/${m[1]}?token=t1`, token: "t1" });
