@@ -2,7 +2,7 @@
 # (supabase/scripts/motion.py, adapted from bunnykek's Fetcher) and saves each clip to the
 # public Storage bucket "motion"; the app plays it on the album popup cover.
 #
-# Runs every 3 hours (new picks get theirs the same day), right after each Deploy to Supabase,
+# Runs every 30 minutes, right after each Deploy to Supabase,
 # and by hand from the Actions tab ("Check every album again" redoes all of them).
 # On a pull request that changes it, it only test downloads one album, without touching the database.
 name: Motion covers
@@ -15,7 +15,9 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '41 */3 * * *'
+    # Every 30 minutes: GitHub drops most scheduled runs (every 3 hours gave 2 or 3 a day in Dec 2026, and
+    # Brennan's pick Just Like You went 7 hours unchecked). A run with nothing new to check takes under a minute.
+    - cron: '11,41 * * * *'
   workflow_run:
     workflows: ['Deploy to Supabase']
     types: [completed]
@@ -42,7 +44,8 @@ jobs:
         run: |
           python supabase/scripts/motion.py --test https://music.apple.com/us/album/spooky/311187779 \
             https://music.apple.com/us/album/the-mollusk/300959969 "search:Moon Safari Air" \
-            "search:folklore Taylor Swift" "search:Swimming Mac Miller" "search:Continuum John Mayer" "search:City Club Growlers"
+            "search:folklore Taylor Swift" "search:Swimming Mac Miller" "search:Continuum John Mayer" "search:City Club Growlers" \
+            "search:Just Like You Keyshia Cole"
       - name: Preview sheet in the log (base64 JPEG between the markers)
         run: |
           # Apple's tall cut as it comes, then lined up (-fit) or our own (-ours): the art should sit on the bottom edge

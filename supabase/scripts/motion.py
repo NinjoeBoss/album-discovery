@@ -11,6 +11,8 @@ Runs in GitHub Actions (.github/workflows/motion-covers.yml); Apple can't be rea
 
 Every edition: when the edition saved in the app has no motion art, Apple's catalog is searched for the album's other
 editions (deluxe, remaster, other releases) with the same name and artist, and the first one with motion art is used.
+An edition with only a tall clip counts too (the square clip is cut out of it), and still tall art is taken from any
+edition that has it, trying the next when one can't be used (Just Like You: only its Bonus Track Version has it).
   python motion.py --all           every album again
   python motion.py --test URL      one Apple Music album link: download and encode only, no database
   python motion.py --tall-test IMG  our own tall version of local or online cover images (tall-test-*.jpg), no database
@@ -486,36 +488,89 @@ def other_editions(apple, country, album, artist, skip):
     return out[:8]
 
 
+def cover_of(entry):
+    return ((entry or {}).get("attributes") or {}).get("artwork", {}).get("url")
+
+
 def find_clip(apple, row):
-    """(square m3u8, tall m3u8 or None, album id, still tall art or None). No motion art for any edition of the album:
-    (None, None, album id, still) with the first edition's still tall art (still_tall), or all None. Looks at the
-    edition tapped and the saved link first, then every other edition Apple lists."""
-    tried, country, still = set(), "us", None
+    """(square m3u8 or None, tall m3u8 or None, album id, still tall arts, cover). Looks at the edition tapped and the
+    saved link first, then every other edition Apple lists, and takes the first edition with a square clip. Failing
+    that, an edition with only a tall clip (some labels deliver just the 3:4 album page cut): (None, tall, ...), and
+    run() cuts the square one out of it. No motion art at all: (None, None, None, stills) with the still tall art
+    (still_tall) of every edition that has it, in order, so the next one is tried when one can't be used
+    (Just Like You: the saved edition has none, its Bonus Track Version has it)."""
+    tried, country, stills, tall_only = set(), "us", [], None
+
+    def look(entry, aid):
+        nonlocal tall_only
+        if not entry:
+            return None
+        url = square_m3u8(entry)
+        if url:
+            return url, tall_m3u8(entry), aid, [], cover_of(entry)
+        if not tall_only and tall_m3u8(entry):
+            tall_only = (None, tall_m3u8(entry), aid, [], cover_of(entry))
+        s = still_tall(entry)
+        if s and all(s["url"] != x["url"] for x in stills):
+            stills.append(dict(s, aid=aid))
+        return None
+
     for country, aid in ids_for(row):
         tried.add(aid)
         entry = apple.album(country, aid)
         time.sleep(3)   # Apple allows ~20 catalog requests a minute
-        if entry:
-            url = square_m3u8(entry)
-            if url:
-                return url, tall_m3u8(entry), aid, None
-            if not still and still_tall(entry):
-                still = dict(still_tall(entry), aid=aid)
+        found = look(entry, aid)
+        if found:
+            return found
     others = other_editions(apple, country, row.get("album"), row.get("artist"), tried)
     time.sleep(3)
     if others:
-        print(f"   saved edition has none; trying {len(others)} other edition(s): {', '.join(others)}")
+        print(f"   saved edition has no square clip; trying {len(others)} other edition(s): {', '.join(others)}")
     for aid in others:
         entry = apple.album(country, aid)
         time.sleep(3)
-        url = entry and square_m3u8(entry)
-        if url:
-            at = entry.get("attributes") or {}
-            print(f"   found on {at.get('name')} ({aid})")
-            return url, tall_m3u8(entry), aid, None
-        if entry and not still and still_tall(entry):
-            still = dict(still_tall(entry), aid=aid)
-    return None, None, (still or {}).get("aid"), still
+        found = look(entry, aid)
+        if found:
+            print(f"   found on {entry['attributes'].get('name')} ({aid})")
+            return found
+    if tall_only:
+        print(f"   only a tall clip ({tall_only[2]}); the square one is cut from it")
+        return tall_only
+    if stills:
+        print(f"   still tall art on {len(stills)} edition(s): {', '.join(s['aid'] for s in stills)}")
+    return None, None, None, stills, None
+
+
+def square_from_tall(tall_mp4, cover_url, out, d):
+    """A square clip cut from a tall only clip, where the cover sits in it (tall_place against the still cover);
+    if the cover can't be found in it, the bottom square (where Apple's tall cuts usually keep the art)."""
+    c = None
+    if cover_url:
+        try:
+            cover = fetch(cover_url.replace("{w}", "1200").replace("{h}", "1200").replace("{f}", "jpg"), os.path.join(d, "tall-cover.jpg"))
+            z, top, bottom, m = tall_place(cover, tall_mp4)
+            print(f"   cover in the tall clip: zoom {z}, {top:.0%} to {bottom:.0%}, match {m}")
+            if m >= 0.5:
+                c = (top + bottom) / 2
+        except Exception as e:
+            print(f"   couldn't line the cover up: {e}")
+    y = f"ih-iw" if c is None else f"max(0\\,min(ih-iw\\,{c:.4f}*ih-iw/2))"
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", tall_mp4, "-an", "-vf", f"crop=iw:iw:0:{y},setsar=1,format=yuv420p",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-maxrate", "1800k", "-bufsize", "3600k",
+           "-profile:v", "high", "-movflags", "+faststart", out]
+    subprocess.run(cmd, check=True, timeout=900)
+    return os.path.getsize(out)
+
+
+def best_still(stills, out, d):
+    """The first usable still tall art (still_art) of the editions that have one: (art, size, reason), size 0 if none."""
+    why = "none"
+    for s in stills:
+        size, why = still_art(s, out, d)
+        print(f"   still tall art ({s['aid']}): {why}")
+        if size:
+            return s, size, why
+    return None, 0, why
 
 
 class Storage:
@@ -568,16 +623,16 @@ def test(url):
         return
     at = entry["attributes"]
     print(at["name"], "by", at["artistName"])
-    clip, tall, aid, still = find_clip(apple, {"apple": url, "album": at["name"], "artist": at["artistName"]})
-    if not clip:
-        print(f"No square motion art found for any edition of {at['name']}")
-        if still:
+    clip, tall, aid, stills, cover = find_clip(apple, {"apple": url, "album": at["name"], "artist": at["artistName"]})
+    if not (clip or tall):
+        print(f"No motion art found for any edition of {at['name']}")
+        if stills:
             slug = re.sub(r"[^a-z0-9]+", "-", at["name"].lower()).strip("-")[:30]
             d = tempfile.gettempdir()
             out = os.path.join(d, f"motion-test-{slug}-still.jpg")
-            size, why = still_art(still, out, d)
+            still, size, why = best_still(stills, out, d)
             os.replace(os.path.join(d, "still-tall.jpg"), os.path.join(d, f"motion-test-{slug}-stillraw.jpg"))
-            print(f"Still tall art ({still['aid']}): {why}" + (f"; saved {out}: {size / 1e3:.0f} KB" if size else "; not used"))
+            print(f"Still tall art: {why}" + (f"; saved {out}: {size / 1e3:.0f} KB" if size else "; not used"))
         else:
             print("No still tall art either")
         return
@@ -586,7 +641,7 @@ def test(url):
     paths = {}
     for name, m in ((f"motion-test-{slug}.mp4", clip), (f"motion-test-{slug}-tall.mp4", tall)):
         if not m:
-            print(f"No tall motion art for {url}")
+            print(f"No {'square' if name.endswith(slug + '.mp4') else 'tall'} motion art for {url}")
             continue
         out = os.path.join(tempfile.gettempdir(), name)
         paths[name] = out
@@ -594,6 +649,10 @@ def test(url):
         print(f"Saved {out}: {size / 1e6:.1f} MB")
         print(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration", "-of", "compact", out],
                              capture_output=True, text=True).stdout)
+    if not clip:   # only a tall clip: cut the square one out of it, like run() does
+        sq = os.path.join(tempfile.gettempdir(), f"motion-test-{slug}.mp4")
+        print(f"Cut the square clip {sq}: {square_from_tall(paths[f'motion-test-{slug}-tall.mp4'], cover, sq, tempfile.gettempdir()) / 1e6:.1f} MB")
+        paths = {f"motion-test-{slug}.mp4": sq, **paths}
     ok, place = False, None
     sq = list(paths.values())[0]
     if len(paths) == 2:
@@ -632,7 +691,7 @@ def run(all_again):
 
     store = Storage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
     apple = Apple()
-    found = none = failed = stills = 0
+    found = none = failed = stills_saved = 0
     with psycopg.connect(os.environ["DB_URL"], row_factory=dict_row, autocommit=True) as db:
         rows = db.execute(f"""
             select id, album, artist, apple, apple_id from club.albums
@@ -647,19 +706,21 @@ def run(all_again):
                 print("   no Apple Music link yet; next run")
                 continue
             try:
-                clip, tall, aid, still = find_clip(apple, row)
+                clip, tall, aid, stills, cover = find_clip(apple, row)
                 motion = motion_tall = art_tall = ""
-                if clip:
+                if clip or tall:
                     with tempfile.TemporaryDirectory() as d:
-                        out = os.path.join(d, "clip.mp4")
-                        size = encode(best_variant(clip), out)
-                        motion = store.put_clip(f"{row['id']}-{aid}.mp4", out)
-                        print(f"   saved {size / 1e6:.1f} MB")
-                        sq_out, place = os.path.join(d, "clip.mp4"), None
+                        sq_out, tall_out, place = os.path.join(d, "clip.mp4"), os.path.join(d, "tall.mp4"), None
                         if tall:
-                            out = os.path.join(d, "tall.mp4")
-                            encode(best_variant(tall), out)
-                            ok, why, place = tall_ok(sq_out, out)
+                            encode(best_variant(tall), tall_out)
+                        if clip:
+                            size = encode(best_variant(clip), sq_out)
+                        else:    # only a tall clip: the square one (Home cover, motion) is cut out of it
+                            size = square_from_tall(tall_out, cover, sq_out, d)
+                        motion = store.put_clip(f"{row['id']}-{aid}.mp4", sq_out)
+                        print(f"   saved {size / 1e6:.1f} MB")
+                        if tall:
+                            ok, why, place = tall_ok(sq_out, tall_out)
                             print(f"   tall cut {'used' if ok else 'not used'}: {why}")
                         else:
                             ok = False
@@ -669,7 +730,7 @@ def run(all_again):
                         tag = f"-l{lift}" if lift else ""
                         if ok:   # Apple's tall cut, lined up like our own
                             fit = os.path.join(d, "fit.mp4")
-                            size = fit_clip(out, place, fit, lift)
+                            size = fit_clip(tall_out, place, fit, lift)
                             motion_tall = store.put_clip(f"{row['id']}-{aid}-fit{tag}.mp4", fit)
                             print(f"   saved tall {size / 1e6:.1f} MB")
                         else:    # our own tall version of the square clip
@@ -681,15 +742,14 @@ def run(all_again):
                 else:
                     print("   Apple has no motion art for this one")
                     none += 1
-                    if still:   # but a still tall album page picture (Continuum)
+                    if stills:   # but a still tall album page picture (Continuum, Just Like You)
                         with tempfile.TemporaryDirectory() as d:
                             out = os.path.join(d, "still.jpg")
-                            size, why = still_art(still, out, d)
-                            print(f"   still tall art: {why}")
+                            still, size, why = best_still(stills, out, d)
                             if size:
                                 tag = hashlib.sha1(still["url"].encode()).hexdigest()[:8]   # new art, new name (phones cache)
-                                art_tall = store.put(f"{row['id']}-{aid}-still-{tag}.jpg", out)
-                                stills += 1
+                                art_tall = store.put(f"{row['id']}-{still['aid']}-still-{tag}.jpg", out)
+                                stills_saved += 1
                                 print(f"   saved still tall art {size / 1e3:.0f} KB")
                 # Only if the album wasn't changed while we worked on it.
                 db.execute("""update club.albums set motion = %s, motion_tall = %s, art_tall = %s, motion_checked = now()
@@ -698,7 +758,7 @@ def run(all_again):
             except Exception as e:    # one bad album shouldn't stop the rest; it's tried again next run
                 failed += 1
                 print(f"   ::warning::{row['album']}: {e}")
-    print(f"Done: {found} with motion, {none} without ({stills} of those with still tall art), {failed} failed")
+    print(f"Done: {found} with motion, {none} without ({stills_saved} of those with still tall art), {failed} failed")
     return not (failed and not (found or none))
 
 
