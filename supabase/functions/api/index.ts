@@ -67,6 +67,17 @@ function appleIdOrNull(v: unknown) {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+/** Picks and shares are albums or EPs, never singles: a tapped single is swapped for the full release it's named after. */
+async function notASingle(p: { album: string; artist: string }, edition: number | null, cover: unknown) {
+  if (!edition) return { edition, cover };   // typed in by hand: the lookups skip singles
+  let full: Awaited<ReturnType<typeof L.fullReleaseOf>> = null;
+  try { full = await L.fullReleaseOf(edition, p.album, p.artist); } catch { return { edition, cover }; }   // Apple is busy
+  if (!full) return { edition, cover };
+  if (!full.id) fail(`${p.album} is a single. Pick the album or EP it's on instead.`);
+  p.album = full.album;
+  return { edition: full.id, cover: full.cover || cover };
+}
+
 function checkAlbumInput(album: unknown, artist: unknown, year: unknown) {
   const a = clean(album), ar = clean(artist), y = String(year ?? "").trim();
   if (!a) fail("Add the album name.");
@@ -313,8 +324,8 @@ async function fillLookups(rows: any[], budgetMs = LOOKUP_MS) {
   };
   for (const r of rows) {
     if (!r.album) continue;
-    field(r, "cover", () => L.findCover(r.album, r.artist));
-    field(r, "apple", () => L.appleAlbumLink(r.album, r.artist));
+    field(r, "cover", () => L.findCover(r.album, r.artist, r.apple_id));
+    field(r, "apple", () => L.appleAlbumLink(r.album, r.artist, r.apple_id));
     if (L.spotifyReady()) field(r, "spotify", () => L.spotifyAlbumLink(r.album, r.artist));
     // Self check: the list comes from the edition that was tapped when the album was added, and is only
     // saved if the title, artist and song count all line up (lookups.ts checkedTracks). When it fails,
@@ -598,9 +609,9 @@ async function ratedNote(member: string, id: number) {
 
 /* ---------- New Album Thursday ---------- */
 
-async function submitPick(s: Session, _member: unknown, album: unknown, artist: unknown, year: unknown, cover: unknown, replaceRow: unknown, appleId?: unknown) {
+async function submitPick(s: Session, _member: unknown, album: unknown, artist: unknown, year: unknown, coverArg: unknown, replaceRow: unknown, appleId?: unknown) {
   const p = checkAlbumInput(album, artist, year);
-  const edition = appleIdOrNull(appleId);
+  const { edition, cover } = await notASingle(p, appleIdOrNull(appleId), coverArg);
   const today = todayYmd();
   const replace = replaceRow ? Number(replaceRow) : null;
   await ensureWeeks();
@@ -669,9 +680,9 @@ async function removePick(s: Session, row: unknown, freeWeek: unknown) {
 
 /* ---------- "Heard it before" shares ---------- */
 
-async function submitShare(s: Session, album: unknown, artist: unknown, year: unknown, cover: unknown, pickRow: unknown, replaceRow: unknown, appleId?: unknown) {
+async function submitShare(s: Session, album: unknown, artist: unknown, year: unknown, coverArg: unknown, pickRow: unknown, replaceRow: unknown, appleId?: unknown) {
   const p = checkAlbumInput(album, artist, year);
-  const edition = appleIdOrNull(appleId);
+  const { edition, cover } = await notASingle(p, appleIdOrNull(appleId), coverArg);
   const today = todayYmd();
   const replace = replaceRow ? Number(replaceRow) : null;
   const result = await locked(async (tx) => {

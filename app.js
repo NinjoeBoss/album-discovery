@@ -1178,7 +1178,7 @@ function renderAdd() {
     h += '<div class="mt16 searchrow"><input type="search" id="q" placeholder="Search an album or artist" value="' + esc(addState.query) + '" onkeydown="if(event.key===\'Enter\')runSearch()" autocomplete="off">' +
       '<button class="btn primary" onclick="runSearch()"' + (addState.searching ? ' disabled' : '') + '>' + (addState.searching ? 'Searching…' : 'Search') + '</button></div>';
     if (addState.results) {
-      if (!addState.results.length) h += '<div class="note">No matches. Try adding the artist name, or type it in yourself below.</div>';
+      if (!addState.results.length) h += '<div class="note">No matches. Singles are left out, so search for the album or EP. Adding the artist name can help too.</div>';
       else {
         h += '<div class="results">';
         addState.results.forEach(function (r, i) {
@@ -1278,7 +1278,7 @@ function shareCard(pick) {
     h += '<div class="mt16 searchrow"><input type="search" id="sq" placeholder="Search an album you already love" value="' + esc(shareState.query) + '" onkeydown="if(event.key===\'Enter\')runShareSearch()" autocomplete="off">' +
       '<button class="btn primary" onclick="runShareSearch()"' + (shareState.searching ? ' disabled' : '') + '>' + (shareState.searching ? 'Searching…' : 'Search') + '</button></div>';
     if (shareState.results) {
-      if (!shareState.results.length) h += '<div class="note">No matches. Try adding the artist name, or type it in yourself below.</div>';
+      if (!shareState.results.length) h += '<div class="note">No matches. Singles are left out, so search for the album or EP. Adding the artist name can help too.</div>';
       else {
         h += '<div class="results">';
         shareState.results.forEach(function (r, i) {
