@@ -137,3 +137,50 @@ Deno.test("the artist named in the search wins among releases with the same titl
   const list = await searchAlbums("bangarang skrillex");
   assert(list[0].id === 491596645, "Skrillex's copy not first: " + JSON.stringify(list[0]));
 });
+
+// Case from a real miss (Dec 19, 2026): Nathan's Bangarang pick was saved as the one song single.
+const bangSingle = { wrapperType: "collection", collectionId: 77, collectionName: "Bangarang (feat. Sirah) - Single", artistName: SKRILLEX,
+  artistId: 356545647, artworkUrl100: cover(5), trackCount: 1, releaseDate: "2012-02-16", collectionViewUrl: "https://music.apple.com/us/album/single/77" };
+const plainSingle = { ...bangSingle, collectionId: 78, collectionName: "Bangarang - Single" };
+const bangEp = { ...bangSingle, collectionId: 491596645, collectionName: "Bangarang - EP", trackCount: 8, releaseDate: "2011-12-23",
+  artworkUrl100: cover(7), collectionViewUrl: "https://music.apple.com/us/album/bangarang-ep/491596645?uo=4" };
+
+Deno.test("a single never hides or stands in for the release it's named after", async () => {
+  albumHits = [plainSingle, bangSingle, bangEp];
+  songHits = []; spotifyAlbums = [];
+  let list = await searchAlbums("bangarang");
+  assert(list.length === 1 && list[0].id === 491596645, "only the EP should show: " + JSON.stringify(list));
+  albumHits = [plainSingle];                       // Apple's album index only knows the single
+  songHits = [bangSong("Kyoto (feat. Sirah)")];
+  list = await searchAlbums("bangarang skrillex");
+  assert(list.length === 1 && list[0].id === 491596645, "EP not found through its songs: " + JSON.stringify(list));
+});
+
+Deno.test("Spotify: an EP filed under singles is kept, a real single isn't", async () => {
+  albumHits = []; songHits = [];
+  const sp = (name: string, n: number) => ({ name, album_type: "single", total_tracks: n, artists: [{ name: SKRILLEX }], release_date: "2011-12-23", images: [] });
+  spotifyAlbums = [sp("Bangarang", 1), sp("Bangarang EP", 7)];
+  const list = await searchAlbums("bangarang");
+  assert(list.length === 1 && list[0].tracks === 7 && list[0].kind === "EP" && list[0].album === "Bangarang", JSON.stringify(list));
+});
+
+Deno.test("covers and links skip singles, and a tapped single is swapped for the full release", async () => {
+  const L = await import("../functions/api/lookups.ts");
+  albumHits = [plainSingle, bangEp]; songHits = []; spotifyAlbums = [];
+  assert((await L.appleAlbumLink("Bangarang", SKRILLEX)).endsWith("/bangarang-ep/491596645"), "link went to the single");
+  assert((await L.findCover("Bangarang", SKRILLEX)).includes("/7/"), "cover came from the single");
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input: any) => {
+    const u = new URL(String(input));
+    if (u.pathname === "/lookup" && u.searchParams.get("id") === "78") return Response.json({ results: [plainSingle] });
+    if (u.pathname === "/lookup" && u.searchParams.get("id") === "491596645") return Response.json({ results: [bangEp] });
+    return before(input);
+  }) as typeof fetch;
+  try {
+    assert((await L.fullReleaseOf(78, "Bangarang", SKRILLEX))?.id === 491596645, "not swapped for the EP");
+    assert(await L.fullReleaseOf(491596645, "Bangarang", SKRILLEX) === null, "the EP isn't a single");
+    albumHits = [plainSingle];
+    assert((await L.fullReleaseOf(78, "Bangarang", SKRILLEX))?.id === 0, "no full release should be reported");
+    assert((await L.appleAlbumLink("Bangarang", SKRILLEX, 491596645)).endsWith("/491596645"), "saved edition not used");
+  } finally { globalThis.fetch = before; }
+});

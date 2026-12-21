@@ -12,6 +12,19 @@ const VARIANT = /\b(instrumentals?|karaoke|tribute|a ?cappellas?|remix(es|ed)?|r
 /** Is this release a variant the member didn't ask for? */
 const unwantedVariant = (release: unknown, album: unknown) => VARIANT.test(norm(release)) && !VARIANT.test(norm(album));
 
+/**
+ * Is this release a single? The club listens to albums, so singles are never searched, matched or saved: a single
+ * often has the same name as the album or EP it came from (Nathan's Bangarang pick landed on the one song single).
+ * Apple ends a single's name with " - Single". Spotify files EPs under "single" too, so there the song count decides.
+ */
+export function isSingle(it: Item | null | undefined): boolean {
+  const name = String(it?.collectionName || it?.name || "");
+  if (/\s-\sSingle$/i.test(name)) return true;
+  return it?.album_type === "single" && !/\bEP$/i.test(name) && (Number(it.total_tracks) || 1) <= 3;
+}
+/** A release's name without the " - EP" Apple adds (or the " EP" Spotify does). */
+const plainName = (name: unknown) => String(name || "").replace(/\s-\s(Single|EP)$/i, "").replace(/\s+EP$/i, "").trim();
+
 async function getJson(url: string, init?: RequestInit, tries = 3): Promise<any> {
   let wait = 800;
   for (let i = 0; i < tries; i++) {
@@ -46,7 +59,8 @@ export function bestMatch(items: Item[], album: string, artist: string, opts: { 
   const a = norm(album), ar = norm(artist);
   let best: Item | null = null, bestScore = -1;
   for (const it of items) {
-    let s = score(norm(it.collectionName), norm(it.artistName), a, ar, opts.extras);
+    if (isSingle(it)) continue;
+    let s = score(norm(plainName(it.collectionName)), norm(it.artistName), a, ar, opts.extras);
     if (opts.explicit !== false) s += explicitBonus(it);
     if (s > bestScore) { best = it; bestScore = s; }
   }
@@ -56,7 +70,7 @@ export function bestMatch(items: Item[], album: string, artist: string, opts: { 
 /** Every result tied for the best score (at least 5). */
 function topMatches(items: Item[], album: string, artist: string, nameOf: (x: Item) => string, artistOf: (x: Item) => string) {
   const a = norm(album), ar = norm(artist);
-  const scored = items.map((it) => ({ it, s: score(norm(nameOf(it)), norm(artistOf(it)), a, ar) + explicitBonus(it) }));
+  const scored = items.filter((it) => !isSingle(it)).map((it) => ({ it, s: score(norm(plainName(nameOf(it))), norm(artistOf(it)), a, ar) + explicitBonus(it) }));
   const top = Math.max(-1, ...scored.map((x) => x.s));
   return top < 5 ? [] : scored.filter((x) => x.s === top).map((x) => x.it);
 }
@@ -74,13 +88,25 @@ export async function artistAlbums(artist: string): Promise<Item[]> {
   } catch { return []; }
 }
 
+/** One Apple release by its id, or null. */
+async function releaseById(id: number): Promise<Item | null> {
+  return ((await itunes(`lookup?country=us&id=${id}`)).results || []).find((r: Item) => r.wrapperType === "collection") || null;
+}
+
+/** The edition tapped when the album was added, if it's still that album and not a single. */
+async function savedEdition(appleId: number | null | undefined, album: string): Promise<Item | null> {
+  if (!(Number(appleId) > 0)) return null;
+  const it = await releaseById(Number(appleId));
+  return it && !isSingle(it) && sameTitle(it.collectionName, album) ? it : null;
+}
+
 const big = (u: string) => u.replace("100x100bb", "600x600bb");
 
 /* ---------- album search (Add Album page) ---------- */
 
 /** Album title with edition notes like "(Deluxe)" or "[Remastered]" and " - EP" taken off, for grouping editions. */
 const baseTitle = (name: string) =>
-  norm(String(name || "").replace(/\s-\s(Single|EP)$/i, "").replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").replace(/\s-\s.*$/, ""));
+  norm(plainName(name).replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").replace(/\s-\s.*$/, ""));
 
 /** Does an album title carry every word that was searched (or the search carry the whole title)? */
 function titleHit(name: unknown, q: string) {
@@ -140,7 +166,7 @@ async function spotifyAlbumSearch(query: string): Promise<Item[]> {
   try {
     const list = ((await spotify(`search?type=album&limit=20&market=US&q=${encodeURIComponent(query)}`)).albums || {}).items || [];
     return list.filter((a: Item) => a && a.name).map((a: Item) => ({
-      wrapperType: "collection", collectionId: 0, collectionName: a.album_type === "single" ? a.name + " - Single" : a.name,
+      wrapperType: "collection", collectionId: 0, collectionName: isSingle(a) ? a.name + " - Single" : a.album_type === "single" ? plainName(a.name) + " - EP" : a.name,
       artistName: (a.artists || []).map((x: Item) => x.name).filter(Boolean).join(" & "),
       releaseDate: a.release_date || "", trackCount: a.total_tracks || 0,
       spotifyCover: ((a.images || [])[0] || {}).url || "",
@@ -183,6 +209,10 @@ export async function searchAlbums(query: string) {
     items = [...items, ...extra];
   } catch { /* keep the plain results */ }
 
+  // Singles go now, after they've helped find the artist's catalog: one named like the album it came from would
+  // otherwise count as finding the album, or take its place in the list (both show as just "Bangarang").
+  items = items.filter((it) => !isSingle(it));
+
   // Apple's album index sometimes leaves out albums that are in the store (Midnight Marauders by
   // A Tribe Called Quest never came back; Bangarang by Skrillex didn't either, while a piano cover
   // called "Bangarang (Skrillex Dubstep Piano)" did). Unless a release with exactly the searched
@@ -196,7 +226,7 @@ export async function searchAlbums(query: string) {
     const add = (list: Item[]) => {
       for (const it of list) {
         const k = norm(it.collectionName) + "|" + norm(it.artistName);
-        if (!it.collectionName || have.has(k)) continue;
+        if (!it.collectionName || isSingle(it) || have.has(k)) continue;
         have.add(k);
         found.push(it);
       }
@@ -213,8 +243,8 @@ export async function searchAlbums(query: string) {
   items.forEach((it, i) => {
     if (!it.collectionName) return;
     const raw = String(it.collectionName);
-    const kind = /\s-\sSingle$/i.test(raw) ? "Single" : /\s-\sEP$/i.test(raw) ? "EP" : "Album";
-    const name = raw.replace(/\s-\s(Single|EP)$/i, "").trim();
+    const kind = /\s-\sEP$/i.test(raw) ? "EP" : "Album";
+    const name = raw.replace(/\s-\sEP$/i, "").trim();
     const key = norm(name) + "|" + norm(it.artistName);
     if (seen.has(key)) return;
     seen.add(key);
@@ -228,7 +258,7 @@ export async function searchAlbums(query: string) {
 
   // Exact titles first (by an artist the search names, then anyone's), so a release named just what was
   // typed is never pushed past the 20 shown by albums that only contain the words, even when Apple
-  // calls it an EP or a single. Then albums before EPs and singles. Each album's editions stay
+  // calls it an EP. Then albums before EPs. Each album's editions stay
   // together, in the order the first one was found, original first.
   const firstAt = new Map<string, number>(), groupTier = new Map<string, number>();
   out.forEach((x, i) => {
@@ -244,8 +274,10 @@ export async function searchAlbums(query: string) {
 
 /* ---------- cover ---------- */
 
-export async function findCover(album: string, artist: string): Promise<string> {
+export async function findCover(album: string, artist: string, appleId?: number | null): Promise<string> {
   try {
+    const saved = await savedEdition(appleId, album);
+    if (saved?.artworkUrl100) return big(saved.artworkUrl100);
     const results = (await itunes(`search?entity=album&limit=10&country=us&term=${encodeURIComponent(album + " " + artist)}`)).results || [];
     let pick = bestMatch(results, album, artist);
     if (!pick) pick = bestMatch(await artistAlbums(artist), album, artist);
@@ -310,6 +342,7 @@ export function tracklistProblem(release: Item, songs: Item[], album: string, ar
   const name = String(release?.collectionName || "");
   if (!sameTitle(name, album)) return `"${name}" is a different title`;
   if (!sameArtist(release.artistName, artist)) return `"${name}" is by ${release.artistName}`;
+  if (isSingle(release)) return `"${name}" is a single, not the album`;
   if (BUNDLE.test(norm(name)) && !BUNDLE.test(norm(album))) return `"${name}" is a bundle of albums`;
   if (unwantedVariant(name, album)) return `"${name}" is an instrumental, karaoke, tribute or remix version`;
   if (!songs.length) return `"${name}" came back with no songs`;
@@ -324,10 +357,10 @@ export function trackCandidates(items: Item[], album: string, artist: string): I
   const extrasOk = EXTRAS_TRACKS.test(a);
   const seen = new Set<number>();
   return items
-    .filter((it) => it.collectionId && it.wrapperType !== "track" && sameTitle(it.collectionName, album) && sameArtist(it.artistName, artist)
+    .filter((it) => it.collectionId && it.wrapperType !== "track" && !isSingle(it) && sameTitle(it.collectionName, album) && sameArtist(it.artistName, artist)
       && !(BUNDLE.test(norm(it.collectionName)) && !BUNDLE.test(a)) && !unwantedVariant(it.collectionName, album)
       && !seen.has(it.collectionId) && seen.add(it.collectionId))
-    .map((it, i) => ({ it, i, k: [norm(it.collectionName) === a ? 0 : 1, !extrasOk && EXTRAS_TRACKS.test(norm(it.collectionName)) ? 1 : 0, -explicitBonus(it)] }))
+    .map((it, i) => ({ it, i, k: [norm(plainName(it.collectionName)) === a ? 0 : 1, !extrasOk && EXTRAS_TRACKS.test(norm(it.collectionName)) ? 1 : 0, -explicitBonus(it)] }))
     .sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.k[2] - y.k[2] || x.i - y.i)
     .map((x) => x.it);
 }
@@ -381,7 +414,7 @@ export async function spotifyTracks(album: string, artist: string): Promise<{ na
     const q = artist ? `album:"${clean(album)}" artist:"${clean(artist)}"` : clean(album);
     let items: Item[] = ((await spotify(`search?type=album&limit=10&market=US&q=${encodeURIComponent(q)}`)).albums || {}).items || [];
     const a = norm(album);
-    items = items.filter((x) => x && x.id && sameTitle(x.name, album) && sameArtist((x.artists || []).map((y: Item) => y.name).join(", "), artist)
+    items = items.filter((x) => x && x.id && !isSingle(x) && sameTitle(x.name, album) && sameArtist((x.artists || []).map((y: Item) => y.name).join(", "), artist)
       && !(BUNDLE.test(norm(x.name)) && !BUNDLE.test(a)) && !unwantedVariant(x.name, album))
       .sort((x, y) => (norm(x.name) === a ? 0 : 1) - (norm(y.name) === a ? 0 : 1) || (x.album_type === "album" ? 0 : 1) - (y.album_type === "album" ? 0 : 1));
     const pick = items[0];
@@ -431,7 +464,7 @@ export async function checkedTracks(album: string, artist: string, appleId?: num
   }
   // Apple's album search first. When it has no release with exactly this title, also look through the
   // artist's catalog and Apple's song index (every song names its album), which find albums the search misses.
-  const exact = (list: Item[]) => list.some((c) => norm(c.collectionName) === norm(album));
+  const exact = (list: Item[]) => list.some((c) => norm(plainName(c.collectionName)) === norm(album));
   const results = (await itunes(`search?entity=album&limit=25&country=us&term=${encodeURIComponent(album + " " + (artist || ""))}`)).results || [];
   let cands = trackCandidates(results, album, artist);
   if (!exact(cands) && artist) cands = trackCandidates([...cands, ...await artistAlbums(artist)], album, artist);
@@ -448,6 +481,18 @@ export async function checkedTracks(album: string, artist: string, appleId?: num
 /** Song list for an album (checked; empty when no edition passes). */
 export async function findTracks(album: string, artist: string, appleId?: number | null): Promise<string[]> {
   return (await checkedTracks(album, artist, appleId)).tracks;
+}
+
+/**
+ * Last check before a pick or share is saved: if the tapped release is a single, the full release (album or EP) with
+ * the same name and artist, or id 0 when there isn't one. null when it isn't a single.
+ */
+export async function fullReleaseOf(id: number, album: string, artist: string): Promise<{ id: number; album: string; cover: string } | null> {
+  if (!isSingle(await releaseById(id))) return null;
+  const search = (await itunes(`search?entity=album&limit=50&country=us&term=${encodeURIComponent(album + " " + artist)}`)).results || [];
+  const all = [...search, ...await artistAlbums(artist), ...await albumsFromSongs(album + " " + artist, norm(album))];
+  const hit = trackCandidates(all, album, artist)[0];
+  return hit ? { id: hit.collectionId, album: plainName(hit.collectionName), cover: hit.artworkUrl100 ? big(hit.artworkUrl100) : "" } : { id: 0, album, cover: "" };
 }
 
 /* ---------- Spotify ---------- */
@@ -481,7 +526,9 @@ async function spotifyHasExplicit(albumId: string): Promise<boolean | null> {
 
 /* ---------- album links ---------- */
 
-export async function appleAlbumLink(album: string, artist: string): Promise<string> {
+export async function appleAlbumLink(album: string, artist: string, appleId?: number | null): Promise<string> {
+  const saved = await savedEdition(appleId, album);
+  if (saved?.collectionViewUrl) return String(saved.collectionViewUrl).split("?")[0];
   const results = (await itunes(`search?entity=album&limit=10&country=us&term=${encodeURIComponent(album + " " + (artist || ""))}`)).results || [];
   const nameOf = (r: Item) => r.collectionName, artistOf = (r: Item) => r.artistName;
   let pick = topMatches(results, album, artist, nameOf, artistOf)[0];
