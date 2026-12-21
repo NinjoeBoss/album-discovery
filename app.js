@@ -22,7 +22,6 @@ function fmt(v) { return v == null ? '' : v.toFixed(2); }
 function num(v) { return v == null ? '' : String(Math.round(v * 100) / 100); }
 function fmtDate(s, long) { if (!s) return ''; var p = s.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2]); return d.toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' }); }
 /* Loading placeholders (gray shapes that sweep) and the shared "couldn't load" card. */
-var SK_HOME = '<div class="card" aria-busy="true" aria-label="Loading"><div class="skhero"><div class="sk art"></div><div><div class="sk ln" style="width:40%"></div><div class="sk ln big" style="width:75%"></div><div class="sk ln" style="width:50%"></div><div class="sk ln big" style="width:30%"></div><div class="sk ln round" style="height:40px;margin-top:16px"></div></div></div></div><div class="card"><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:70%"></div><div class="sk ln" style="width:45%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:55%"></div><div class="sk ln" style="width:30%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:80%"></div><div class="sk ln" style="width:55%"></div></div><div class="sk ln"></div></div><div class="skrow"><div class="sk round" style="width:30px;height:30px"></div><div class="sk" style="width:52px;height:52px"></div><div class="lines"><div class="sk ln" style="width:60%"></div><div class="sk ln" style="width:35%"></div></div><div class="sk ln"></div></div></div>';
 function skChat() {
   return '<div class="skchat" aria-busy="true" aria-label="Loading the chat"><div class="sk b"></div><div class="sk b short"></div>' +
     '<div class="sk b me"></div><div class="sk b"></div><div class="sk b me short"></div></div>';
@@ -413,7 +412,7 @@ function songMemoGet() {
   return songMemo;
 }
 function songKey(p, a, song) { return p + '|' + a.row + '|' + a.album + '|' + song; }
-/* "Song Name (2 votes)" from the sheet's group columns -> "Song Name" */
+/* "Song Name (2 votes)" from the server's group picks -> "Song Name" */
 function songName(s) { return String(s || '').replace(/\s*\(\d+ votes?\)\s*$/i, '').trim(); }
 function songSearchUrl(a, song, p) {
   var q = encodeURIComponent(song + ' ' + (a.artist || ''));
@@ -879,7 +878,7 @@ function waitingHero(s) {
       : n && rateState.member ? '<div class="listen">' + nudgeBtn(n) + '</div>' : '') +
     waitAlbumBox() + '</div></div>';
 }
-/* "While you wait" stand in album from the sheet's script (AD_WAIT_ALBUM). Listen only. */
+/* "While you wait" stand in album from the server (WAIT_ALBUM). Listen only. */
 function waitAlbumBox() {
   var w = D.waitAlbum; if (!w || !w.album) return '';
   var p = platformPref() || 'spotify', u = albumUrl(w, p);
@@ -1147,7 +1146,7 @@ function renderAdd() {
       '<div class="phint">You can change or remove it until someone rates it.</div></div>';
     return h + addTail();
   }
-  if (!slot) return h + '<div class="note warn">' + (D.slots.length ? 'You don\'t have another turn coming up in the open weeks on the sheet yet.' : 'Every row on the sheet is filled. Ask Jonathan to add more rows.') + '</div></div>' + addTail();
+  if (!slot) return h + '<div class="note warn">' + (D.slots.length ? 'You don\'t have another turn in the weeks that are open so far. New weeks open up on their own.' : 'No open weeks right now. New ones open up on their own, so check back soon.') + '</div></div>' + addTail();
 
   h += '<div class="eyebrow">' + (changing ? 'Change your pick for ' : 'Your turn: ') + esc(fmtDate(slot.date, true)) + seasonTag(slot.date) + '</div>';
   if (!changing) {
@@ -1309,10 +1308,8 @@ function runShareSearch() {
   shareState.query = q.trim();
   if (shareState.query.length < 2) { shareError('Type at least two letters.'); return; }
   shareState.searching = true; show('add');
-  google.script.run
-    .withSuccessHandler(function (list) { shareState.searching = false; shareState.results = list || []; show('add'); })
-    .withFailureHandler(function (e) { shareState.searching = false; shareState.results = null; show('add'); shareError(errText(e.message ? e : 'Search failed.')); })
-    .searchAlbums(shareState.query);
+  api('searchAlbums', [shareState.query]).then(function (list) { shareState.searching = false; shareState.results = list || []; show('add'); },
+    function (e) { shareState.searching = false; shareState.results = null; show('add'); shareError(errText(e.message ? e : 'Search failed.')); });
 }
 function chooseShare(i) {
   var r = shareState.results[i];
@@ -1328,23 +1325,20 @@ function saveShare(pickRow) {
   var sdup = alreadyShared(p.album, p.artist);
   if (sdup) { shareError(sdup.pickedBy + ' already shared that one.'); return; }
   var btn = document.getElementById('shareBtn'); btn.disabled = true; btn.textContent = 'Saving…';
-  google.script.run
-    .withSuccessHandler(function (res) {
-      prep(res.data);
-      shareState.flash = 'Shared! ' + esc(p.album) + ' by ' + esc(p.artist) + ' shows up next to your pick on ' + esc(fmtDate(res.date, true)) + '.';
-      shareState.open = false; shareState.picked = null; shareState.results = null; shareState.query = ''; shareState.changeRow = null;
-      show('add');
-      confetti();
-    })
-    .withFailureHandler(function (e) { btn.disabled = false; btn.textContent = 'Try again'; shareError(errText(e)); })
-    .submitShare(p.album, p.artist, p.year, p.cover, pickRow, shareState.changeRow, p.id || null);
+  api('submitShare', [p.album, p.artist, p.year, p.cover, pickRow, shareState.changeRow, p.id || null]).then(function (res) {
+    prep(res.data);
+    shareState.flash = 'Shared! ' + esc(p.album) + ' by ' + esc(p.artist) + ' shows up next to your pick on ' + esc(fmtDate(res.date, true)) + '.';
+    shareState.open = false; shareState.picked = null; shareState.results = null; shareState.query = ''; shareState.changeRow = null;
+    show('add');
+    confetti();
+  }, function (e) { btn.disabled = false; btn.textContent = 'Try again'; shareError(errText(e)); });
 }
 function confirmRemoveShare(row) {
   var a = albumByRow(row); if (!a) return;
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
     '<div class="pr40 stat">' + img(a, 'thumb') + '<div><div class="c-red eyebrow">Remove bonus share</div>' +
     '<div class="lead t1">' + esc(a.album) + '</div><div class="t2">' + esc(a.artist) + ' · shared by ' + esc(a.pickedBy) + '</div></div></div>' +
-    '<div class="note">This takes it off the Shared Albums tab. Your pick for the week stays put.</div>' +
+    '<div class="note">This removes your bonus share. Your pick for the week stays put.</div>' +
     '<div class="actions"><button class="btn danger solid" id="rmBtn" onclick="doRemoveShare(' + a.row + ')">Remove it</button>' +
     '<button class="btn ghost" onclick="closeAlbum()">Keep it</button></div><div class="msg" id="rmMsg"></div>';
   document.getElementById('modal').innerHTML = h;
@@ -1352,19 +1346,16 @@ function confirmRemoveShare(row) {
 }
 function doRemoveShare(row) {
   var btn = document.getElementById('rmBtn'); btn.disabled = true; btn.textContent = 'Removing…';
-  google.script.run
-    .withSuccessHandler(function (res) {
-      prep(res.data); closeAlbum();
-      shareState.changeRow = null; shareState.picked = null; shareState.open = false;
-      if (rateState.row === Number(row)) rateState.row = null;
-      show(view);
-      toast('Removed ' + res.album + '.');
-    })
-    .withFailureHandler(function (e) {
-      btn.disabled = false; btn.textContent = 'Remove it';
-      var m = document.getElementById('rmMsg'); m.className = 'msg err'; m.textContent = errText(e);
-    })
-    .removeShare(row);
+  api('removeShare', [row]).then(function (res) {
+    prep(res.data); closeAlbum();
+    shareState.changeRow = null; shareState.picked = null; shareState.open = false;
+    if (rateState.row === Number(row)) rateState.row = null;
+    show(view);
+    toast('Removed ' + res.album + '.');
+  }, function (e) {
+    btn.disabled = false; btn.textContent = 'Remove it';
+    var m = document.getElementById('rmMsg'); m.className = 'msg err'; m.textContent = errText(e);
+  });
 }
 
 /* Coming up: lined up albums plus the next few open Thursdays, with a marker where a new season starts. */
@@ -2113,7 +2104,7 @@ function openProfile() {
     '<button class="btn danger" onclick="confirmRemove(' + pending.row + ')">Remove</button></div></div>';
   else if (slot) h += '<div class="slot next empty"><div><div class="t1">Nothing lined up yet</div><div class="t2">Your next turn is ' + esc(fmtDate(slot.date, true)) + seasonTag(slot.date) + '.</div></div>' +
     '<button class="btn gold" onclick="closeAlbum();show(\'add\')">Add album</button></div>';
-  else h += '<div class="muted">No open turn for you on the sheet yet.</div>';
+  else h += '<div class="muted">You don\'t have another turn in the weeks that are open so far.</div>';
   h += '<div class="mt8"><button class="linkish" onclick="closeAlbum();show(\'add\')">Pick order, bonus share and what\'s coming up ›</button></div>';
 
   h += '<div class="ml0 section-title">Still to finish</div>';
@@ -2535,7 +2526,7 @@ function confirmRemove(row) {
   var h = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
     '<div class="pr40 stat">' + img(a, 'thumb') + '<div><div class="c-red eyebrow">Remove album</div>' +
     '<div class="lead t1">' + esc(a.album) + '</div><div class="t2">' + esc(a.artist) + ' · ' + esc(fmtDate(a.date, true)) + '</div></div></div>' +
-    '<div class="note">This takes it off the sheet. Nobody has rated it yet, so nothing else is lost. ' + esc(fmtDate(a.date)) + ' stays ' + esc(a.pickedBy) + '\'s turn.</div>' +
+    '<div class="note">This removes your pick. Nobody has rated it yet, so nothing else is lost. ' + esc(fmtDate(a.date)) + ' stays ' + esc(a.pickedBy) + '\'s turn.</div>' +
     '<div class="actions"><button class="btn danger solid" id="rmBtn" onclick="doRemove(' + a.row + ')">Remove it</button>' +
     '<button class="btn ghost" onclick="closeAlbum()">Keep it</button></div><div class="msg" id="rmMsg"></div>';
   document.getElementById('modal').innerHTML = h;
@@ -2543,18 +2534,15 @@ function confirmRemove(row) {
 }
 function doRemove(row) {
   var btn = document.getElementById('rmBtn'); btn.disabled = true; btn.textContent = 'Removing…';
-  google.script.run
-    .withSuccessHandler(function (res) {
-      prep(res.data); closeAlbum();
-      addState.changeRow = null; addState.picked = null;
-      show(view);
-      toast('Removed ' + res.album + '.');
-    })
-    .withFailureHandler(function (e) {
-      btn.disabled = false; btn.textContent = 'Remove it';
-      var m = document.getElementById('rmMsg'); m.className = 'msg err'; m.textContent = errText(e);
-    })
-    .removePick(row, false);
+  api('removePick', [row, false]).then(function (res) {
+    prep(res.data); closeAlbum();
+    addState.changeRow = null; addState.picked = null;
+    show(view);
+    toast('Removed ' + res.album + '.');
+  }, function (e) {
+    btn.disabled = false; btn.textContent = 'Remove it';
+    var m = document.getElementById('rmMsg'); m.className = 'msg err'; m.textContent = errText(e);
+  });
 }
 
 /* Shows the popup from the top and stops the page behind it from scrolling. */
@@ -3774,7 +3762,7 @@ function save() {
   var who = rateState.member, score = rateState.score, row = a.row;
   var fav = rateState.fav, least = rateState.least, comment = rateState.comment;
 
-  // Show it as saved right away; the sheet catches up in the background.
+  // Show it as saved right away; the server catches up in the background.
   var before = { rating: a.ratings[who], fav: a.fav[who] || '', least: a.least[who] || '', comment: a.comments[who] || '' };
   applyRating(a, who, score, fav, least, String(comment || '').trim());
   prep(D); loadMine(); show('rate');
@@ -3784,28 +3772,25 @@ function save() {
 
   savesPending++;
   var badge = document.getElementById('syncing'); badge.classList.add('on');
-  google.script.run
-    .withSuccessHandler(function (data) {
-      if (--savesPending > 0) return; // a newer save is still on its way; its answer will be the fresh one
-      badge.classList.remove('on');
-      prep(data);
-      if (safeToRedraw()) show(view);
-    })
-    .withFailureHandler(function (e) {
-      savesPending--;
-      if (!savesPending) badge.classList.remove('on');
-      var b = albumByRow(row);
-      if (b) applyRating(b, who, before.rating, before.fav, before.least, before.comment);
-      prep(D);
-      if (view === 'rate' && rateState.row === row) {
-        loadMine(); show('rate');
-        var m2 = document.getElementById('msg'); m2.className = 'msg err';
-        m2.textContent = errText(e, 'That didn\'t save:');
-      } else {
-        toast('Your rating for ' + a.album + ' didn\'t save. Open Rate to try again.');
-      }
-    })
-    .submitRating(row, who, score, fav, least, comment);
+  api('submitRating', [row, who, score, fav, least, comment]).then(function (data) {
+    if (--savesPending > 0) return; // a newer save is still on its way; its answer will be the fresh one
+    badge.classList.remove('on');
+    prep(data);
+    if (safeToRedraw()) show(view);
+  }, function (e) {
+    savesPending--;
+    if (!savesPending) badge.classList.remove('on');
+    var b = albumByRow(row);
+    if (b) applyRating(b, who, before.rating, before.fav, before.least, before.comment);
+    prep(D);
+    if (view === 'rate' && rateState.row === row) {
+      loadMine(); show('rate');
+      var m2 = document.getElementById('msg'); m2.className = 'msg err';
+      m2.textContent = errText(e, 'That didn\'t save:');
+    } else {
+      toast('Your rating for ' + a.album + ' didn\'t save. Open Rate to try again.');
+    }
+  });
 }
 var savesPending = 0;
 
@@ -3828,10 +3813,8 @@ function runSearch() {
   addState.query = q.trim();
   if (addState.query.length < 2) { addError('Type at least two letters.'); return; }
   addState.searching = true; show('add');
-  google.script.run
-    .withSuccessHandler(function (list) { addState.searching = false; addState.results = list || []; show('add'); })
-    .withFailureHandler(function (e) { addState.searching = false; addState.results = null; show('add'); addError(errText(e.message ? e : 'Search failed.')); })
-    .searchAlbums(addState.query);
+  api('searchAlbums', [addState.query]).then(function (list) { addState.searching = false; addState.results = list || []; show('add'); },
+    function (e) { addState.searching = false; addState.results = null; show('add'); addError(errText(e.message ? e : 'Search failed.')); });
 }
 function choose(i) {
   var r = addState.results[i];
@@ -3846,17 +3829,14 @@ function savePick() {
   if (dup) { addError('That one was already picked by ' + dup.pickedBy + ' in ' + dup.season + '.'); return; }
   var btn = document.getElementById('pickBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   var who = rateState.member;
-  google.script.run
-    .withSuccessHandler(function (res) {
-      prep(res.data);
-      addState.flash = 'Locked in! ' + esc(p.album) + ' by ' + esc(p.artist) + ' is ' + esc(who) + '\'s pick for ' + esc(fmtDate(res.date, true)) +
-        (res.season ? ' (' + esc(res.season) + ')' : '') + '.';
-      addState.picked = null; addState.results = null; addState.query = ''; addState.changeRow = null;
-      show('add');
-      confetti();
-    })
-    .withFailureHandler(function (e) { btn.disabled = false; btn.textContent = 'Try again'; addError(errText(e)); })
-    .submitPick(who, p.album, p.artist, p.year, p.cover, addState.changeRow, p.id || null);
+  api('submitPick', [who, p.album, p.artist, p.year, p.cover, addState.changeRow, p.id || null]).then(function (res) {
+    prep(res.data);
+    addState.flash = 'Locked in! ' + esc(p.album) + ' by ' + esc(p.artist) + ' is ' + esc(who) + '\'s pick for ' + esc(fmtDate(res.date, true)) +
+      (res.season ? ' (' + esc(res.season) + ')' : '') + '.';
+    addState.picked = null; addState.results = null; addState.query = ''; addState.changeRow = null;
+    show('add');
+    confetti();
+  }, function (e) { btn.disabled = false; btn.textContent = 'Try again'; addError(errText(e)); });
 }
 
 document.getElementById('nav').addEventListener('click', function (e) { if (e.target.dataset.v && D) show(e.target.dataset.v); });
@@ -3874,7 +3854,6 @@ document.getElementById('nav').addEventListener('click', function (e) { if (e.ta
   // A touch while the page is still gliding from a flick is meant to stop the scroll, not start a swipe.
   window.addEventListener('scroll', function () { scrolledAt = Date.now(); }, { passive: true, capture: true }); // capture: the chat list scrolling counts too
   function tabs() { return Array.prototype.map.call(nav.querySelectorAll('button[data-v]'), function (b) { return b.dataset.v; }); }
-  function btn(v) { return nav.querySelector('button[data-v="' + v + '"]'); }
   function blocked(el) {
     for (; el && el !== app; el = el.parentElement) {
       if (el.type === 'range' || el.isContentEditable) return true; // score slider drags sideways itself
@@ -4035,7 +4014,7 @@ document.getElementById('nav').addEventListener('click', function (e) { if (e.ta
   app.addEventListener('touchcancel', cancel);
 })();
 
-/* ---------- talking to the server (Supabase api function; same requests the Apps Script API took) ---------- */
+/* ---------- talking to the server (the Supabase api function) ---------- */
 
 var API_URL = (window.AD_CONFIG && window.AD_CONFIG.apiUrl) || '';
 function storeDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
@@ -4064,21 +4043,6 @@ function api(action, args, timeoutMs) {
     throw new Error(j.error || 'Something went wrong.');
   });
 }
-
-/* Same calling style the page used with Apps Script (google.script.run.withSuccessHandler(...).fn(...)). */
-function runner(ok, fail) {
-  var r = {
-    withSuccessHandler: function (f) { return runner(f, fail); },
-    withFailureHandler: function (f) { return runner(ok, f); }
-  };
-  ['getData', 'submitRating', 'searchAlbums', 'submitPick', 'removePick', 'submitShare', 'removeShare'].forEach(function (name) {
-    r[name] = function () {
-      api(name, Array.prototype.slice.call(arguments)).then(ok || function () {}, fail || function (e) { toast(e.message); });
-    };
-  });
-  return r;
-}
-var google = { script: { run: runner() } };
 
 /* ---------- sign in ---------- */
 
@@ -4194,7 +4158,7 @@ function installApp() { if (!deferredInstall) return; deferredInstall.prompt(); 
 function hideInstall() { storeSet('ad.installHidden', '1'); show(view); }
 
 /* ---------- club chat ----------
- * One group chat. Messages come from the Chat tab on the sheet. While the Chat tab is open the app asks for anything
+ * One group chat. Messages come from the server. While the Chat tab is open the app asks for anything
  * new every few seconds; elsewhere it checks every 30 seconds so the gold dot on the tab can show unread messages.
  * Only what changed is drawn, so a half typed message is never wiped. */
 var CHAT = { msgs: [], pending: [], last: 0, gen: '', cached: false, fresh: false, draft: '', timer: null, busy: false, seq: 0 };
@@ -4311,7 +4275,7 @@ function renderChat() {
     '<button class="send" onmousedown="event.preventDefault()" onclick="chatSend()" aria-label="Send">' + SEND_ICO + '</button></div></div></div>';
 }
 
-/* A GIF message is saved as "[GIF] <link>#<width>x<height>" so the sheet stays readable.
+/* A GIF message is saved as "[GIF] <link>#<width>x<height>" so it stays plain text.
  * The size lets the bubble keep its space while the GIF loads, so the chat doesn't jump. */
 var CHAT_GIF_RE = /^\[GIF\] (https:\/\/[^\s#"'<>]+)(?:#(\d{1,4})x(\d{1,4}))?$/;
 function chatBubble(text, tap, tail, big) {
@@ -4452,8 +4416,8 @@ document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && PH
 
 /* ---------- GIF picker (KLIPY) ----------
  * The GIF button opens a panel above the message box: trending GIFs first, then search as you type.
- * Searches go straight from the phone to KLIPY. The key comes from Apps Script (the KLIPY_API_KEY
- * secret, through KlipyKey.gs) and only to signed in members, so it's never in this public page.
+ * Searches go straight from the phone to KLIPY. The key comes from the server (the KLIPY_API_KEY
+ * secret) and only to signed in members, so it's never in this public page.
  * Tapping a GIF sends it right away. */
 var GIF = { open: false, key: null, keyAsk: null, q: '', seq: 0, timer: null, trending: null, items: [] };
 var GIF_API = 'https://api.klipy.com/v2/';
@@ -4842,7 +4806,7 @@ window.addEventListener('online', function () { if (D && storeGet('ad.session'))
 function localToday() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function safeToRedraw() { return !document.getElementById('scrim').classList.contains('on') && ['home', 'albums', 'stats'].indexOf(view) >= 0; }
 
-/* Fresh numbers from the sheet. Redraws only pages where nobody is typing.
+/* Fresh numbers from the server. Redraws only pages where nobody is typing.
    viewStale: new numbers came in but the page was left as it was (a popup covered it); closing the popup draws it. */
 var viewStale = false;
 function refresh(first) {
@@ -4893,7 +4857,7 @@ function loadAvatars() {
 
 function start() {
   if (!API_URL) {
-    document.getElementById('app').innerHTML = '<div class="card signin"><img class="logo" src="icons/icon-192.png" alt=""><h2>Almost ready</h2><div class="muted">This app isn\'t connected to the sheet yet. Add the Apps Script web app URL to config.js.</div></div>';
+    document.getElementById('app').innerHTML = '<div class="card signin"><img class="logo" src="icons/icon-192.png" alt=""><h2>Almost ready</h2><div class="muted">This app isn\'t connected to its server yet. Add the api address to config.js.</div></div>';
     chrome(false);
     return;
   }

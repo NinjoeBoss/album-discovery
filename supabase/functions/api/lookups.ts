@@ -478,11 +478,6 @@ export async function checkedTracks(album: string, artist: string, appleId?: num
   return { ok: false, tracks: [], why: problems.join("; ") || `Apple has no album called "${album}" by ${artist || "that artist"}` };
 }
 
-/** Song list for an album (checked; empty when no edition passes). */
-export async function findTracks(album: string, artist: string, appleId?: number | null): Promise<string[]> {
-  return (await checkedTracks(album, artist, appleId)).tracks;
-}
-
 /**
  * Last check before a pick or share is saved: if the tapped release is a single, the full release (album or EP) with
  * the same name and artist, or id 0 when there isn't one. null when it isn't a single.
