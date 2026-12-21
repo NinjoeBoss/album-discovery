@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          u=$(curl -s 'https://itunes.apple.com/lookup?id=1408996099' | python3 -c 'import json,sys; print(json.load(sys.stdin)["results"][0]["artworkUrl100"])')
+          u=$(curl -s 'https://itunes.apple.com/search?term=mac+miller+swimming&entity=album&country=us&limit=3' | python3 -c 'import json,sys; print(json.load(sys.stdin)["results"][0]["artworkUrl100"])')
           for s in 240x240bb 600x600bb 40x40bb; do
             v=$(printf '%s' "$u" | sed "s/100x100bb/$s/"); echo "== $v"
             curl -s -o /dev/null -D - -H 'Origin: https://clubmusic.net' "$v" | grep -iE '^HTTP|access-control|vary|cache-control|content-length'
