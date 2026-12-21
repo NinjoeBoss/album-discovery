@@ -1315,6 +1315,8 @@
     max-width: 620px; margin: 0 auto; padding: 0 var(--gut) var(--gut); border-radius: 0; min-height: 100vh; min-height: 100dvh; box-shadow: none;
     background: var(--abg); transition: background .6s ease; }
   .scrim.albumview .modal::before { display: none; }
+  /* the page ends where its content does, so a page without the Rate dock (an upcoming pick) keeps clear of the home bar itself */
+  .scrim.albumview .modal > :last-child:not(.rate-dock) { margin-bottom: env(safe-area-inset-bottom); }
   /* Like Apple Music's Now Playing: square at rest, but the corners round off to the phone's screen curve
      while the page slides (open, close, or pulled down). The swipe sets the radius as you drag. */
   .scrim.albumview .modal { --sheet-r: 40px; overflow: clip; }
