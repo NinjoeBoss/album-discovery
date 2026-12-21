@@ -1,0 +1,17 @@
+# Temporary: does Apple's cover server allow cross origin reads? (branch deleted right after)
+name: Cover header check (temporary)
+on:
+  push:
+    branches: [cover-header-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          u=$(curl -s 'https://itunes.apple.com/lookup?id=1408996099' | python3 -c 'import json,sys; print(json.load(sys.stdin)["results"][0]["artworkUrl100"])')
+          for s in 240x240bb 600x600bb 40x40bb; do
+            v=$(printf '%s' "$u" | sed "s/100x100bb/$s/"); echo "== $v"
+            curl -s -o /dev/null -D - -H 'Origin: https://clubmusic.net' "$v" | grep -iE '^HTTP|access-control|vary|cache-control|content-length'
+            echo "-- no Origin"; curl -s -o /dev/null -D - "$v" | grep -iE '^HTTP|access-control|vary'
+          done
+          echo "== missing cover"; curl -s -o /dev/null -D - -H 'Origin: https://clubmusic.net' "$(printf '%s' "$u" | sed 's#thumb/Music[^/]*/#thumb/Music999/#;s#[0-9a-f]\{2\}/[0-9a-f]\{2\}/#zz/zz/#')" | grep -iE '^HTTP|access-control|vary'
