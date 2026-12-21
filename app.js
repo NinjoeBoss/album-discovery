@@ -2565,7 +2565,7 @@ function openScrim(isAlbum) {
   s.classList.remove('closing');
   m.classList.toggle('album', !!isAlbum);
   s.classList.toggle('albumview', !!isAlbum); // album popups fill the screen, art first
-  if (!isAlbum) { m.classList.remove('glowing'); m.style.minHeight = ''; albumShown = null; }
+  if (!isAlbum) { m.classList.remove('glowing'); albumShown = null; }
   s.classList.add('on');
   s.scrollTop = 0;
   if (isAlbum) { albumLayout(); albumScroll(); } else s.classList.remove('sda');
@@ -2608,26 +2608,29 @@ var abarRaf = 0, abarSolidAt = Infinity;
  * their animation thread, in step with the scroll at the screen's full refresh rate. JavaScript then only measures
  * where each effect starts and ends, when the layout changes, instead of on every scroll frame. */
 var SDA_OK = !!(window.CSS && CSS.supports && CSS.supports('animation-timeline: scroll()') && CSS.supports('scroll-timeline: --a block'));
+/* The title fades into the bar over 26px of scroll. end: how far past the start of that fade the page can scroll.
+ * A page that stops partway through finishes the fade right at its end, so the title never rests half faded. */
+function titleFade(end) { return end > 0 && end < 26 ? [Math.min(0, end - 12), end] : [0, 26]; }
 function albumSda() { return SDA_OK && !calm(); }
-/* Measures the album page once: the short page height, and (scroll-driven mode) the scroll spots where each effect runs. */
+/* Measures the album page for scroll-driven mode: the scroll spots where each effect runs.
+ * The page is only as long as what's on it (at least the screen, from the CSS). A short page (an upcoming pick, few
+ * ratings) may stop before the title reaches the bar, or not scroll at all; it never gets blank space added to get there. */
 function albumLayout() {
   var s = document.getElementById('scrim');
   if (!s.classList.contains('albumview') || !s.classList.contains('on')) { s.classList.remove('sda'); return; }
   var m = document.getElementById('modal'), bar = m.querySelector('.abar'), h2 = m.querySelector('.mhead h2'), art = m.querySelector('.aart');
   if (!bar || !h2) { s.classList.remove('sda'); return; }
-  // A short page (few ratings) still scrolls far enough for the title to tuck up into the bar, like Apple's.
-  var mh = h2.parentNode, need = Math.ceil(mh.offsetTop + h2.offsetTop + h2.offsetHeight + 16 - bar.offsetHeight + s.clientHeight);
-  if (Math.abs((parseFloat(m.style.minHeight) || 0) - need) > 1) m.style.minHeight = need + 'px';
   var sda = albumSda();
   s.classList.toggle('sda', sda);
   if (!sda) { abarSolidAt = Infinity; return; }
   // Layout positions, not on-screen boxes: the page may still be sliding up (transformed) when this runs.
   // The bar sticks to the top (below the popup's top padding on wide screens), so the title's distance below it is
   // its spot in the page - scroll - padding - bar height.
-  var top = m.offsetTop + mh.offsetTop + h2.offsetTop - (parseFloat(getComputedStyle(s).paddingTop) || 0), bh = bar.offsetHeight, hh = h2.offsetHeight;
+  var top = m.offsetTop + h2.parentNode.offsetTop + h2.offsetTop - (parseFloat(getComputedStyle(s).paddingTop) || 0), bh = bar.offsetHeight, hh = h2.offsetHeight;
   var p1 = top - bh, p0 = p1 - 90, t0 = p1 + hh * 0.35, abr = art ? art.offsetHeight * 0.55 : 215;
+  var tf = titleFade(s.scrollHeight - s.clientHeight - t0);
   m.style.setProperty('--p0', Math.round(p0) + 'px'); m.style.setProperty('--p1', Math.round(p1) + 'px');
-  m.style.setProperty('--t0', Math.round(t0) + 'px'); m.style.setProperty('--t1', Math.round(t0 + 26) + 'px');
+  m.style.setProperty('--t0', Math.round(t0 + tf[0]) + 'px'); m.style.setProperty('--t1', Math.round(t0 + tf[1]) + 'px');
   m.style.setProperty('--abr', Math.max(1, Math.round(abr)) + 'px');
   abarSolidAt = p0 + 90 * 0.55;
   bar.classList.toggle('solid', s.scrollTop > abarSolidAt);
@@ -2641,11 +2644,10 @@ function albumScroll() {
   var h2 = m.querySelector('.mhead h2'), art = m.querySelector('.aart');
   if (!bar || !h2) return;
   var clamp = function (v) { return v < 0 ? 0 : v > 1 ? 1 : v; };
-  var mh = h2.parentNode, need = Math.ceil(mh.offsetTop + h2.offsetTop + h2.offsetHeight + 16 - bar.offsetHeight + s.clientHeight);
-  if (Math.abs((parseFloat(m.style.minHeight) || 0) - need) > 1) m.style.minHeight = need + 'px';
   var y = Math.max(0, s.scrollTop), still = calm();
   var d = h2.getBoundingClientRect().top - bar.getBoundingClientRect().bottom; // title's distance below the bar
-  var p = clamp(1 - d / 90), t = clamp((-d - h2.offsetHeight * 0.35) / 26);
+  var past = -d - h2.offsetHeight * 0.35, tf = titleFade(past + s.scrollHeight - s.clientHeight - y); // px past the start of the title's fade
+  var p = clamp(1 - d / 90), t = clamp((past - tf[0]) / (tf[1] - tf[0]));
   var ab = art && !still ? clamp(y / (art.offsetHeight * 0.55)) : 0;
   m.style.setProperty('--ay', (still ? 0 : Math.round(y * 0.4)) + 'px');
   m.style.setProperty('--ab', ab.toFixed(3));
