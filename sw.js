@@ -1,7 +1,8 @@
 /* Club Music service worker: makes the app open fast and work offline.
  * Bump VERSION whenever index.html, app.css or app.js changes so phones pick up the new copy,
  * and use the same value in index.html's app.css?v= and app.js?v= links (a test checks they match). */
-var VERSION = 'ad-v148';
+var VERSION = 'ad-v149';
+var ART = 'ad-art2', ART_MAX = 300; // saved covers, and how many to keep ('ad-art', the old store, kept every one)
 var SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -13,7 +14,7 @@ self.addEventListener('install', function (e) {
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== VERSION && k !== 'ad-art'; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return k !== VERSION && k !== ART; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 
@@ -23,14 +24,7 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(req.url);
 
   // Album art from Apple: keep a copy so covers show instantly and offline.
-  if (/mzstatic\.com$/.test(url.hostname)) {
-    e.respondWith(caches.open('ad-art').then(function (c) {
-      return c.match(req).then(function (hit) {
-        return hit || fetch(req).then(function (res) { c.put(req, res.clone()); return res; });
-      });
-    }));
-    return;
-  }
+  if (/mzstatic\.com$/.test(url.hostname)) { e.respondWith(albumArt(e, req)); return; }
   if (url.origin !== location.origin) return;
 
   // The app itself: open the saved copy right away (no waiting on the network, even with one bar),
@@ -62,6 +56,26 @@ self.addEventListener('fetch', function (e) {
     });
   }));
 });
+
+/* A cover: the saved copy, or Apple's (saved for next time). Asked for with CORS so the answer's status can be read:
+   a plain image request hides it, and a cover that failed once would be saved broken for good. */
+function albumArt(e, req) {
+  return caches.open(ART).then(function (c) {
+    return c.match(req.url, { ignoreVary: true }).then(function (hit) {
+      if (hit) return hit;
+      return fetch(req.url, { mode: 'cors', credentials: 'omit' }).then(function (res) {
+        if (res.status === 200) e.waitUntil(c.put(req.url, res.clone()).then(function () { return trimArt(c); }).catch(function () {}));
+        return res;
+      }, function () { return fetch(req); }); // couldn't be read that way: show it, don't save it
+    });
+  });
+}
+/* Over the limit: drop the covers saved longest ago. One still in use is just saved again the next time it shows. */
+function trimArt(c) {
+  return c.keys().then(function (keys) {
+    return Promise.all(keys.slice(0, Math.max(0, keys.length - ART_MAX)).map(function (k) { return c.delete(k); }));
+  });
+}
 
 /* Background check behind a saved copy: keep the newer one, and for the page itself tell open windows.
    The window being opened right now may not exist yet when the check finishes, so wait for it a few seconds. */

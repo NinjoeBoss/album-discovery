@@ -39,7 +39,7 @@
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", system-ui, sans-serif; line-height: var(--lh-body); background: var(--canvas); color: var(--ink); }
   h1, h2, h3 { line-height: 1.2; }
   /* big text reads better a touch tighter (about -2% letter spacing, 110 to 120% line height). Rules further down can still set their own line height. */
-  .brand h1, .sbar .t1, .subbar .subt, .hero h2, .mhead h2, .phead h2, .signin h2, .mcard h3, .procrast .crown h3,
+  .brand h1, .sbar .t1, .subbar .subt, .hero h2, .mhead h2, .phead h2, .signin h2, .procrast .crown h3,
   .bigavg b, .slider .big, .wface, .pbig, .sync .syncrow .gap b, .fl-dv b { letter-spacing: var(--ls-tight); line-height: var(--lh-tight); }
   button { font-family: inherit; }
   html { background: var(--bar); }
@@ -219,8 +219,7 @@
   .hidr { color: var(--muted); font-weight: 500; }
   .sheet td.sc.hid { color: var(--muted); font-weight: 500; background: var(--band); }
   .sheet .hidq { color: var(--muted); font-weight: 700; }
-  /* Genre tag in the album popup; genre and decade bars on Stats */
-  .gtag { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 99px; background: var(--band); color: var(--plum-text); font-size: var(--t-xs); font-weight: 700; letter-spacing: 0; }
+  /* Genre and decade bars on Stats */
   .bars.taste .row { grid-template-columns: 124px 1fr 40px; }
   .bars.taste .row > span:first-child { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
   .bars.taste .row b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -256,7 +255,6 @@
   .btn.out::before { content: ''; width: 8px; height: 8px; border-radius: 99px; background: var(--brand); }
   .btn.out.spotify, .btn.out.apple { background: transparent; color: var(--ink); }
   .btn.out.spotify { --brand: var(--spotify); } .btn.out.apple { --brand: var(--apple); }
-  .hero .listen .lo { display: none; } /* home: just the brand dot and "Spotify" / "Apple Music" */
   .btn.pick { background: var(--plum); color: #fff; }
   .btn.out.pick { background: transparent; color: var(--ink); --brand: var(--gold); }
   /* artist names open the artist page on the member's streaming platform */
@@ -370,7 +368,6 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .msg { margin-top: 12px; padding: 12px 12px; border-radius: var(--r-md); font-weight: 700; display: none; }
   .msg.ok { display: block; margin-bottom: 12px; background: var(--ok-bg); color: var(--ok-text); } .msg.err { display: block; background: var(--err-bg); color: var(--err-text); }
-  .todo { margin-top: 12px; font-size: var(--t-md); }
 
   /* add album */
   .searchrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
@@ -561,9 +558,6 @@
   .favs.small .fslot { box-shadow: none; border-radius: 6px; }
   .favs.small .fslot.empty { border-width: 1.5px; }
   .favs-none { color: var(--muted); font-size: var(--t-base); padding: 16px; border: 2px dashed var(--line); border-radius: var(--r-md); text-align: center; }
-  .mopen { display: block; width: 100%; background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .mopen h3 .chev { margin-left: auto; color: var(--muted); font-weight: 400; font-size: var(--t-2xl); }
-  .mopen:hover h3 .chev { color: var(--plum-text); }
   table.rt td.n { cursor: pointer; }
   .pback { background: none; border: 0; padding: 0 0 12px; color: var(--plum-text); font: inherit; font-weight: 700; cursor: pointer; }
   .mpicks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; }
@@ -587,7 +581,6 @@
 
   /* members + stats */
   .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-  .mcard h3 { margin: 0 0 12px; font-size: var(--t-2xl); display: flex; align-items: center; }
   .kv { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--band); font-size: var(--t-base); gap: 12px; }
   .kv b { font-weight: 700; text-align: right; }
   .stat { display: grid; grid-template-columns: 64px 1fr; gap: 16px; align-items: center; }
@@ -1127,7 +1120,7 @@
   .mt12 { margin-top: 12px !important; } .mt16 { margin-top: 16px !important; }
   .mb8 { margin-bottom: 8px !important; } .mb12 { margin-bottom: 12px !important; }
   .ml0 { margin-left: 0 !important; } .ml-auto { margin-left: auto !important; } .pr40 { padding-right: 40px; }
-  .tc { text-align: center; } .jc-c { justify-content: center; } .jself-c { justify-self: center; }
+  .tc { text-align: center; } .jself-c { justify-self: center; }
   .min0 { min-width: 0; } .grow200 { flex: 1; min-width: 200px; } .ptr { cursor: pointer; }
   .vstack { display: grid; gap: 8px; }
   .c-red { color: var(--red) !important; } .c-plum2 { color: var(--plum2) !important; } .c-gold { color: var(--gold) !important; }
