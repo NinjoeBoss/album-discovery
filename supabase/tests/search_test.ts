@@ -14,20 +14,30 @@ const cover = (n: number) => `https://is1-ssl.mzstatic.com/image/thumb/Music/${n
 let albumHits: any[] = [];
 let songHits: any[] = [];
 let spotifyAlbums: any[] = [];
-let spotifyCalls = 0;
+let spotifyCalls = 0, songCalls = 0;
+let appleDown = false, spotifyDown = false;
+let catalogHits: any[] = [];
 
 globalThis.fetch = (async (input: any) => {
   const url = new URL(String(input?.url || input));
   const p = url.searchParams;
   if (url.hostname === "accounts.spotify.com") return Response.json({ access_token: "t", expires_in: 3600 });
-  if (url.hostname === "api.spotify.com") { spotifyCalls++; return Response.json({ albums: { items: spotifyAlbums } }); }
+  if (url.hostname === "api.spotify.com") {
+    spotifyCalls++;
+    // Like the real one: more than 10 is refused.
+    if (Number(p.get("limit")) > 10) return Response.json({ error: { status: 400, message: "Invalid limit" } }, { status: 400 });
+    if (spotifyDown) return new Response("down", { status: 400 });
+    return Response.json({ albums: { items: spotifyAlbums } });
+  }
+  if (appleDown) return new Response("down", { status: 400 });
   if (url.pathname === "/search" && p.get("entity") === "album") return Response.json({ results: albumHits });
-  if (url.pathname === "/search" && p.get("entity") === "song") return Response.json({ results: songHits });
-  if (url.pathname === "/lookup") return Response.json({ results: [] });
+  if (url.pathname === "/search" && p.get("entity") === "song") { songCalls++; return Response.json({ results: songHits }); }
+  if (url.pathname === "/lookup") return Response.json({ results: catalogHits });
   return new Response("not stubbed", { status: 404 });
 }) as typeof fetch;
 
-const { searchAlbums } = await import("../functions/api/lookups.ts");
+const { searchAlbums: searchFull } = await import("../functions/api/lookups.ts");
+const searchAlbums = async (q: string) => (await searchFull(q)).list;
 
 const nearMisses = () => Array.from({ length: 50 }, (_, i) => ({
   wrapperType: "collection", collectionId: 1000 + i, collectionName: "Midnight Thing " + i,
@@ -73,13 +83,14 @@ Deno.test("only an instrumentals or tribute copy found: the real album is still 
   assert(list.some((x) => x.id === 111), "the instrumentals should still be listed, after it");
 });
 
-Deno.test("a normal search that finds the album doesn't ask anyone else", async () => {
+Deno.test("a normal search asks Apple and Spotify, and skips Apple's song index", async () => {
   albumHits = [{ wrapperType: "collection", collectionId: 1, collectionName: "In Rainbows", artistName: "Radiohead",
     artistId: 2, artworkUrl100: cover(2), trackCount: 10, releaseDate: "2007-10-10" }];
   songHits = [song("Award Tour", "explicit")];
-  spotifyCalls = 0;
+  spotifyAlbums = [];
+  spotifyCalls = songCalls = 0;
   const list = await searchAlbums("in rainbows");
-  assert(spotifyCalls === 0, "Spotify was asked");
+  assert(spotifyCalls === 1 && songCalls === 0, "asked the wrong services");
   assert(list.length === 1 && list[0].album === "In Rainbows", "unexpected results: " + JSON.stringify(list));
 });
 
@@ -120,9 +131,9 @@ Deno.test("an exact-title EP isn't pushed past the 20 shown by albums that only 
     { wrapperType: "collection", collectionId: 491596645, collectionName: "Bangarang - EP", artistName: SKRILLEX,
       artistId: 356545647, artworkUrl100: cover(7), trackCount: 7, releaseDate: "2011-12-23", collectionExplicitness: "explicit" }];
   songHits = [];
-  spotifyCalls = 0;
+  songCalls = 0;
   const list = await searchAlbums("bangarang");
-  assert(spotifyCalls === 0, "found by Apple's album index, so Spotify shouldn't be asked");
+  assert(songCalls === 0, "found by Apple's album index, so the song index shouldn't be asked");
   assert(list[0].id === 491596645, "exact title not first: " + JSON.stringify(list[0]));
 });
 
@@ -183,4 +194,62 @@ Deno.test("covers and links skip singles, and a tapped single is swapped for the
     assert((await L.fullReleaseOf(78, "Bangarang", SKRILLEX))?.id === 0, "no full release should be reported");
     assert((await L.appleAlbumLink("Bangarang", SKRILLEX, 491596645)).endsWith("/491596645"), "saved edition not used");
   } finally { globalThis.fetch = before; }
+});
+
+// Apple and Spotify searched together (Dec 22, 2026).
+const ap = (id: number, name: string, artist: string, artistId = 2) => ({ wrapperType: "collection", collectionId: id, collectionName: name,
+  artistName: artist, artistId, artworkUrl100: cover(id), trackCount: 10, releaseDate: "2007-10-10" });
+const spo = (name: string, ...artists: string[]) => ({ name, album_type: "album", total_tracks: 10, artists: artists.map((n) => ({ name: n })),
+  release_date: "2007-10-10", images: [{ url: "https://i.scdn.co/image/x" }] });
+
+Deno.test("an album both have shows once, as Apple's copy; an edition only Spotify has is added", async () => {
+  albumHits = [ap(1, "Watch the Throne", "JAY-Z & Kanye West"), ap(2, "Nevermind (Remastered 2021)", "Nirvana"), ap(3, "Homogenic", "Björk")];
+  songHits = [];
+  spotifyAlbums = [spo("Watch The Throne", "JAY-Z", "Kanye West"), spo("Watch The Throne (Deluxe)", "JAY-Z", "Kanye West")];
+  let list = await searchAlbums("watch the throne");
+  const w = list.filter((x) => /throne/i.test(x.album));
+  assert(w.length === 2 && w[0].id === 1 && w[1].id === 0 && /Deluxe/.test(w[1].album), JSON.stringify(w));
+  spotifyAlbums = [spo("Nevermind (Remastered)", "Nirvana")];
+  list = await searchAlbums("nevermind");
+  assert(list.filter((x) => /nevermind/i.test(x.album)).length === 1, "remaster listed twice: " + JSON.stringify(list));
+  spotifyAlbums = [spo("Homogenic", "Bjork")];
+  list = await searchAlbums("homogenic");
+  assert(list.filter((x) => x.album === "Homogenic").length === 1 && list[0].id === 3, "accent made a double: " + JSON.stringify(list));
+});
+
+Deno.test("same title by another artist stays separate, and non Latin titles don't collapse", async () => {
+  albumHits = [ap(1, "Weezer", "Weezer"), ap(5, "無罪モラトリアム", "椎名林檎"), ap(6, "勝訴ストリップ", "椎名林檎")];
+  songHits = [];
+  spotifyAlbums = [spo("Weezer", "Some Tribute Act")];
+  const list = await searchAlbums("weezer");
+  assert(list.filter((x) => x.album === "Weezer").length === 2, "different artists were merged");
+  assert(list.some((x) => x.id === 5) && list.some((x) => x.id === 6), "Japanese titles collapsed: " + JSON.stringify(list));
+});
+
+Deno.test("a Spotify find gets its Apple id from the artist's catalog", async () => {
+  albumHits = [ap(1, "Kid A", "Radiohead")];
+  catalogHits = [ap(9, "Amnesiac", "Radiohead")];
+  songHits = [];
+  spotifyAlbums = [spo("Amnesiac", "Radiohead")];
+  try {
+    const list = await searchAlbums("radiohead");
+    assert(list.filter((x) => x.album === "Amnesiac").length === 1 && list.find((x) => x.album === "Amnesiac")!.id === 9, JSON.stringify(list));
+  } finally { catalogHits = []; }
+});
+
+Deno.test("when one service is down the other still answers, and the list isn't marked complete", async () => {
+  albumHits = [ap(1, "In Rainbows", "Radiohead")]; songHits = []; spotifyAlbums = [spo("In Rainbows", "Radiohead")];
+  try {
+    assert((await searchFull("in rainbows")).complete, "both answered");
+    appleDown = true;
+    let r = await searchFull("in rainbows");
+    assert(!r.complete && r.list.length === 1 && r.list[0].id === 0, "Apple down: " + JSON.stringify(r));
+    appleDown = false; spotifyDown = true;
+    r = await searchFull("in rainbows");
+    assert(!r.complete && r.list.length === 1 && r.list[0].id === 1, "Spotify down: " + JSON.stringify(r));
+    appleDown = true;
+    let err = "";
+    try { await searchFull("in rainbows"); } catch (e) { err = (e as Error).message; }
+    assert(/busy/.test(err), "both down should say it's busy");
+  } finally { appleDown = spotifyDown = false; }
 });

@@ -142,7 +142,7 @@ function matchTier(name: unknown, artist: unknown, q: string): number {
 }
 
 /** Albums named by Apple's song index (each song lists its album), for albums the album index misses. */
-async function albumsFromSongs(query: string, q: string): Promise<Item[]> {
+async function albumsFromSongs(query: string, q: string, failed?: () => void): Promise<Item[]> {
   try {
     const songs = (await itunes(`search?entity=song&limit=50&country=us&term=${encodeURIComponent(query)}`)).results || [];
     const out: Item[] = [], seen = new Set<number>();
@@ -157,87 +157,143 @@ async function albumsFromSongs(query: string, q: string): Promise<Item[]> {
     }
     // Explicit copy before the clean one, like everywhere else.
     return out.sort((x, y) => explicitBonus(y) - explicitBonus(x));
-  } catch { return []; }
+  } catch { failed?.(); return []; }
 }
 
-/** Spotify's album search, shaped like Apple's results (no Apple id, so song lists come from the usual lookup). */
-async function spotifyAlbumSearch(query: string): Promise<Item[]> {
+/**
+ * Spotify's album search, shaped like Apple's results (no Apple id, so song lists come from the usual lookup).
+ * null when Spotify didn't answer. Spotify refuses any search asking for more than 10 (its Feb 2026 rules).
+ */
+async function spotifyAlbumSearch(query: string): Promise<Item[] | null> {
   if (!spotifyReady()) return [];
   try {
-    const list = ((await spotify(`search?type=album&limit=20&market=US&q=${encodeURIComponent(query)}`)).albums || {}).items || [];
+    const list = ((await spotify(`search?type=album&limit=10&market=US&q=${encodeURIComponent(query)}`)).albums || {}).items || [];
     return list.filter((a: Item) => a && a.name).map((a: Item) => ({
       wrapperType: "collection", collectionId: 0, collectionName: isSingle(a) ? a.name + " - Single" : a.album_type === "single" ? plainName(a.name) + " - EP" : a.name,
       artistName: (a.artists || []).map((x: Item) => x.name).filter(Boolean).join(" & "),
       releaseDate: a.release_date || "", trackCount: a.total_tracks || 0,
       spotifyCover: ((a.images || [])[0] || {}).url || "",
     }));
-  } catch { return []; }
+  } catch (e) {
+    console.warn("Spotify album search failed:", (e as Error)?.message || e);
+    return null;
+  }
 }
 
-export async function searchAlbums(query: string) {
+/** Letters and numbers of any alphabet, accents off, so "Björk" and "Bjork" match and Japanese titles aren't blank. */
+const fold = (s: unknown) => String(s ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase()
+  .replace(/[‘’'`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** The same edition named two ways ("Nevermind (Remastered 2021)" and "Nevermind (Remaster)") gives the same key; "(Deluxe)" doesn't. */
+function editionKey(name: unknown): string {
+  const notes: string[] = [];
+  const base = plainName(name).replace(/\s*[\(\[]([^\)\]]*)[\)\]]/g, (_, n) => { notes.push(n); return ""; })
+    .replace(/\s-\s(.*)$/, (_, n) => { notes.push(n); return ""; });
+  const words = notes.map(fold).filter((n) => !/^(feat|ft|with)\b/.test(n)).join(" ").split(" ")
+    .filter((w) => w && !/^(remaster(ed)?|edition|version|explicit|clean|the|(19|20)\d\d)$/.test(w));
+  return [fold(base), ...words].join(" ").trim();
+}
+
+/** Do two artist credits share a name? ("Kanye West, JAY Z" and "JAY-Z & Kanye West") */
+function shareArtist(a: unknown, b: unknown): boolean {
+  if (fold(a) === fold(b)) return true;
+  const names = (s: unknown) => String(s ?? "").split(/,|&|\s(?:and|x|feat\.?|ft\.?|with)\s/i).map(fold).filter(Boolean);
+  const other = new Set(names(b));
+  return names(a).some((n) => other.has(n));
+}
+
+/** Waits for p, but no longer than ms (then null). */
+async function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([p, new Promise<null>((r) => { t = setTimeout(() => r(null), ms); })]); }
+  finally { clearTimeout(t); }
+}
+
+/**
+ * Album search. Apple and Spotify are asked at the same time and their answers merged: an album both have shows
+ * once, as Apple's copy (its id pins the exact edition and song list). If one of them is down, the other's
+ * answers are used. complete is false when something didn't answer, so index.ts doesn't save that list.
+ */
+export async function searchAlbums(query: string): Promise<{ list: Item[]; complete: boolean }> {
   query = String(query || "").trim();
-  if (query.length < 2) return [];
-  let items: Item[];
+  if (query.length < 2) return { list: [], complete: false };
+  let complete = true;
+  const missed = () => { complete = false; };
+  const q = norm(query);
+  const asked = spotifyAlbumSearch(query); // never throws
+  let items: Item[] = [], appleUp = true;
   try {
-    items = (await itunes(`search?entity=album&limit=50&country=us&term=${encodeURIComponent(query)}`)).results || [];
-  } catch {
-    throw new Error("Album search is busy right now. Try again in a minute, or type the album in by hand.");
+    items = (await getJson(`https://itunes.apple.com/search?entity=album&limit=50&country=us&term=${encodeURIComponent(query)}`, undefined, 2)).results || [];
+  } catch (e) {
+    console.warn("Apple album search failed:", (e as Error)?.message || e);
+    appleUp = false;
+    missed();
   }
 
   // Plain search only returns Apple's top hits, so deluxe and other editions of an album often get crowded out
   // by other artists' albums with similar names. Pull the full catalog of the top artists that matched and add
   // every edition that shares a title with an album already found (or contains the search words).
-  const q = norm(query);
   const artistIds: number[] = [];
   for (const it of items) {
     if (it.artistId && !artistIds.includes(it.artistId)) artistIds.push(it.artistId);
     if (artistIds.length >= 3) break;
   }
   const bases = new Set(items.map((it) => baseTitle(it.collectionName)).filter(Boolean));
-  try {
-    const lists = await Promise.all(artistIds.map((id) =>
-      itunes(`lookup?entity=album&limit=200&country=us&id=${id}`).then((r) => r.results || []).catch(() => [])));
-    const have = new Set(items.map((it) => it.collectionId));
-    const extra: Item[] = [];
-    for (const list of lists) for (const it of list) {
-      if (it.wrapperType !== "collection" || have.has(it.collectionId)) continue;
-      const b = baseTitle(it.collectionName), n = norm(it.collectionName);
-      if (!bases.has(b) && !(q && (n.includes(q) || q.includes(b) && b.length >= 3))) continue;
-      have.add(it.collectionId);
-      extra.push(it);
-    }
-    items = [...items, ...extra];
-  } catch { /* keep the plain results */ }
+  const catalog: Item[] = (await Promise.all(artistIds.map((id) =>
+    itunes(`lookup?entity=album&limit=200&country=us&id=${id}`).then((r) => r.results || []).catch(() => { missed(); return []; }))))
+    .flat().filter((it: Item) => it.wrapperType === "collection");
+  const have = new Set(items.map((it) => it.collectionId));
+  let extra: Item[] = [];
+  for (const it of catalog) {
+    if (have.has(it.collectionId)) continue;
+    const b = baseTitle(it.collectionName), n = norm(it.collectionName);
+    if (!bases.has(b) && !(q && (n.includes(q) || q.includes(b) && b.length >= 3))) continue;
+    have.add(it.collectionId);
+    extra.push(it);
+  }
 
   // Singles go now, after they've helped find the artist's catalog: one named like the album it came from would
   // otherwise count as finding the album, or take its place in the list (both show as just "Bangarang").
   items = items.filter((it) => !isSingle(it));
+  extra = extra.filter((it) => !isSingle(it));
 
   // Apple's album index sometimes leaves out albums that are in the store (Midnight Marauders by
   // A Tribe Called Quest never came back; Bangarang by Skrillex didn't either, while a piano cover
-  // called "Bangarang (Skrillex Dubstep Piano)" did). Unless a release with exactly the searched
-  // title was found, also look through Apple's song index (every song names its album) and then
-  // Spotify's album search. A variant (instrumentals, karaoke, a tribute) doesn't count as finding it.
-  const realHit = (it: Item) => titleHit(it.collectionName, q) && !unwantedVariant(it.collectionName, query);
+  // called "Bangarang (Skrillex Dubstep Piano)" did). Unless Apple gave a release with exactly the searched
+  // title, also look through its song index (every song names its album), even if Spotify has the album: that's
+  // how it gets its Apple id. A variant (instrumentals, karaoke, a tribute) doesn't count as finding it.
   const exactHit = (it: Item) => matchTier(it.collectionName, it.artistName, q) < 2 && !unwantedVariant(it.collectionName, query);
-  if (q && !items.some(exactHit)) {
-    const have = new Set(items.map((it) => norm(it.collectionName) + "|" + norm(it.artistName)));
-    const found: Item[] = [];
-    const add = (list: Item[]) => {
-      for (const it of list) {
-        const k = norm(it.collectionName) + "|" + norm(it.artistName);
-        if (!it.collectionName || isSingle(it) || have.has(k)) continue;
-        have.add(k);
-        found.push(it);
-      }
-    };
-    const [fromSongs, fromSpotify] = await Promise.all([albumsFromSongs(query, q), spotifyAlbumSearch(query)]);
-    add(fromSongs);
-    // Spotify only fills in what Apple still doesn't have (its covers and links work the same in the app).
-    add(fromSongs.some(exactHit) ? fromSpotify.filter(exactHit) : fromSongs.some(realHit) ? fromSpotify.filter(realHit) : fromSpotify);
-    // Put them first: Apple's 50 near misses would otherwise push them past the 20 shown.
-    items = [...found, ...items];
+  const wait = within(asked, 2500 + (appleUp ? 0 : 3500));
+  let fromSongs: Item[] = [];
+  if (appleUp && q && ![...items, ...extra].some(exactHit)) fromSongs = (await albumsFromSongs(query, q, missed)).filter((it) => !isSingle(it));
+  const answer = await wait;
+  if (!answer) missed();
+  if (!appleUp && !answer?.length) throw new Error("Album search is busy right now. Try again in a minute, or type the album in by hand.");
+
+  // Each Spotify album becomes Apple's copy of the same edition when Apple has one.
+  const apple = [...items, ...fromSongs, ...extra, ...catalog.filter((it) => !isSingle(it)).sort((x, y) => explicitBonus(y) - explicitBonus(x))]
+    .map((it) => ({ it, key: editionKey(it.collectionName) }));
+  const appleCopy = (sp: Item) => {
+    const key = editionKey(sp.collectionName);
+    const same = apple.filter((x) => x.key === key && shareArtist(x.it.artistName, sp.artistName)).map((x) => x.it);
+    return same.find((it) => fold(plainName(it.collectionName)) === fold(plainName(sp.collectionName))) || same[0] || sp;
+  };
+  let spotifyHits = (answer || []).filter((it) => !isSingle(it));
+  const found = [...items, ...extra, ...fromSongs].some(exactHit);
+  if (found) {
+    // Apple has it, so Spotify's looser guesses would only be clutter: keep those that carry every searched word.
+    const words = fold(query).split(" ");
+    spotifyHits = spotifyHits.filter((it) => { const n = fold(it.collectionName + " " + it.artistName); return words.every((w) => n.includes(w)); });
   }
+  spotifyHits = spotifyHits.map(appleCopy);
+
+  // Take turns, so each service's best answers are near the top. Spotify goes first when Apple didn't find the title.
+  const merged: Item[] = [...fromSongs];
+  for (let i = 0; i < Math.max(items.length, spotifyHits.length); i++) {
+    const pair = found ? [items[i], spotifyHits[i]] : [spotifyHits[i], items[i]];
+    merged.push(...pair.filter(Boolean));
+  }
+  items = [...merged, ...extra];
 
   const seen = new Set<string>(), out: (Item & { _base: string; _i: number; _tier: number })[] = [];
   items.forEach((it, i) => {
@@ -245,7 +301,7 @@ export async function searchAlbums(query: string) {
     const raw = String(it.collectionName);
     const kind = /\s-\sEP$/i.test(raw) ? "EP" : "Album";
     const name = raw.replace(/\s-\sEP$/i, "").trim();
-    const key = norm(name) + "|" + norm(it.artistName);
+    const key = fold(name) + "|" + fold(it.artistName);
     if (seen.has(key)) return;
     seen.add(key);
     out.push({
@@ -269,7 +325,7 @@ export async function searchAlbums(query: string) {
   const rank = (x: Item) => (x.kind === "Album" ? 0 : 1);
   const odd = (x: Item) => (unwantedVariant(x.album, query) ? 2 : 0) + (EXTRAS.test(norm(x.album)) ? 1 : 0);
   out.sort((x, y) => tier(x) - tier(y) || rank(x) - rank(y) || firstAt.get(x._base)! - firstAt.get(y._base)! || odd(x) - odd(y) || x._i - y._i);
-  return out.slice(0, 20).map(({ _base, _i, _tier, ...x }) => x);
+  return { list: out.slice(0, 20).map(({ _base, _i, _tier, ...x }) => x), complete };
 }
 
 /* ---------- cover ---------- */
