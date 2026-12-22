@@ -20,8 +20,8 @@ for (const [q, title, artist] of cases) {
   let line = "";
   try {
     const { list, complete } = await searchAlbums(q);
-    const top = list[0];
-    const ok = !!top && title.test(top.album) && artist.test(top.artist);
+    // An edition is listed right after its original, so the first two count when one was asked for.
+    const ok = list.slice(0, /deluxe/.test(q) ? 2 : 1).some((x) => title.test(x.album) && artist.test(x.artist) && x.id);
     if (!ok) bad++;
     line = `${ok ? "ok" : "WRONG"} ${complete ? "both answered" : "PARTIAL"} ${Date.now() - t}ms, ${list.length} shown, ${list.filter((x) => !x.id).length} Spotify only | ` +
       list.slice(0, 6).map((x) => `${x.album} by ${x.artist} [${x.id || "sp"}]`).join("; ");

@@ -253,3 +253,20 @@ Deno.test("when one service is down the other still answers, and the list isn't 
     assert(/busy/.test(err), "both down should say it's busy");
   } finally { appleDown = spotifyDown = false; }
 });
+
+Deno.test("an obscure album with the same title doesn't hide the well known one", async () => {
+  albumHits = [ap(345101483, "Midnight Marauders", "Joe Dukie & DJ Fitchie", 7)];
+  songHits = [song("Award Tour", "explicit")];
+  spotifyAlbums = [spo("Midnight Marauders", TRIBE)];
+  const list = await searchAlbums("midnight marauders");
+  assert(list[0].id === 265670545, "Tribe's album should be first, with its Apple id: " + JSON.stringify(list));
+  assert(list.length === 2 && list[1].id === 345101483, "the other one should still be listed, once each");
+});
+
+Deno.test("typing just an artist's name puts their albums above unknown acts' albums called that", async () => {
+  albumHits = [ap(50, "Radiohead", "Anchor + Bell", 8), ap(51, "Kid A", "Radiohead"), ap(52, "OK Computer", "Radiohead")];
+  songHits = [];
+  spotifyAlbums = [spo("OK Computer", "Radiohead")];
+  const list = await searchAlbums("radiohead");
+  assert(JSON.stringify(list.map((x) => x.id)) === "[52,51,50]", JSON.stringify(list));
+});

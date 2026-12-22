@@ -26,15 +26,3 @@ jobs:
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         run: deno run -A supabase/scripts/search_check.ts
-      - name: One time probe of Spotify's limit
-        if: always()
-        env:
-          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
-          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
-        run: |
-          tok=$(curl -s -u "$SPOTIFY_CLIENT_ID:$SPOTIFY_CLIENT_SECRET" -d grant_type=client_credentials https://accounts.spotify.com/api/token | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
-          echo "::add-mask::$tok"
-          for n in 20 10; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" "https://api.spotify.com/v1/search?type=album&limit=$n&market=US&q=bangarang")
-            echo "::notice title=Spotify limit $n::http $code"
-          done
