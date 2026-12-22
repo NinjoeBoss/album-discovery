@@ -454,19 +454,22 @@ Deno.test("nudges: coming picker only, once a day each, phone note, gone once pi
   }
 });
 
-Deno.test("Club Music update notes in the chat: secret, once per key, shown as the app, admin can delete", async () => {
+Deno.test("announcements: secret, once per key, newest first, never in the chat", async () => {
   const Z = "z".repeat(40);
   Deno.env.set("CRON_SECRET", Z);
   await assertRejects(() => call("announce", ["nope", "hi", ""], ""), Error, "Not allowed");
+  await assertRejects(() => call("getNews", [], ""), Error, "SIGNED_OUT");
+  const before = await call("getChat", [0, "", false], LUKE);
   const r = await call("announce", [Z, "New: a Nudge button on Home.", "abc123"], "");
   assertEquals(r.posted, true);
   assertEquals((await call("announce", [Z, "New: a Nudge button on Home.", "abc123"], "")).posted, false);
-  const chat = await call("getChat", [0, "", false], LUKE);
-  const m = chat.messages.find((x: any) => x.id === r.id);
-  assertEquals([m.name, m.club, m.text], ["Club Music", true, "New: a Nudge button on Home."]);
-  assert(chat.messages.filter((x: any) => !x.club).every((x: any) => x.name && x.name !== "Club Music"));
-  await assertRejects(() => call("deleteChat", [r.id], LUKE), Error, "only delete your own");
-  assertEquals(await call("deleteChat", [r.id], JON), true);    // Jonathan is an admin
+  const r2 = await call("announce", [Z, "Second note", "abc124"], "");
+  const news = await call("getNews", [], LUKE);
+  assertEquals(news.slice(0, 2).map((x: any) => [x.id, x.text]), [[r2.id, "Second note"], [r.id, "New: a Nudge button on Home."]]);
+  assert(news[0].time > Date.now() - 60000);
+  const after = await call("getChat", [0, "", false], LUKE);
+  assertEquals([after.last, after.messages.length, after.news], [before.last, before.messages.length, r2.id]);
+  assertEquals((await call("getChat", [after.last, after.gen, false], LUKE)).news, r2.id);   // nothing new in the chat: still told
 });
 
 Deno.test("album search: a repeat within the hour is answered from the saved list", async () => {

@@ -1,5 +1,5 @@
-# Posts an app update note in the club chat as "Club Music" (not as any member), and
-# buzzes everyone who has chat notifications on. Run it after a change goes live:
+# Posts an app update note to Announcements (the megaphone in the app's header). No phone
+# notification: a gold dot shows until each phone has opened it. Run it after a change goes live:
 #   gh api -X POST repos/NinjoeBoss/album-discovery/actions/workflows/club-update.yml/dispatches \
 #     -f ref=main -f 'inputs[message]=...' -f 'inputs[key]=<commit>'
 # `key` (optional, e.g. the commit) makes a second run with the same key post nothing.
@@ -25,7 +25,7 @@ jobs:
       MESSAGE: ${{ inputs.message }}
       KEY: ${{ inputs.key }}
     steps:
-      - name: Post in the club chat
+      - name: Post the announcement
         run: |
           cron=$(printf 'club-music-cron|%s' "$SUPABASE_DB_PASSWORD" | sha256sum | cut -c1-64)
           echo "::add-mask::$cron"

@@ -795,6 +795,7 @@ function prep(data) {
   var av = document.getElementById('avatar');
   av.style.display = 'flex';
   document.getElementById('cog').style.display = 'flex';
+  document.getElementById('mega').style.display = 'flex'; newsDot();
   av.className = 'avatar' + (rateState.member ? '' : ' guest');
   av.style.background = rateState.member ? color(rateState.member) : '';
   var pic = rateState.member && AVATARS[rateState.member];
@@ -4051,7 +4052,7 @@ var signState = { members: null, name: null, hint: '', busy: false, err: '' };
 function chrome(on) {
   document.getElementById('nav').style.display = on ? '' : 'none';
   document.querySelector('header').classList.toggle('bare', !on);
-  if (!on) { document.getElementById('avatar').style.display = 'none'; document.getElementById('cog').style.display = 'none'; }
+  if (!on) { ['avatar', 'cog', 'mega'].forEach(function (id) { document.getElementById(id).style.display = 'none'; }); }
 }
 
 function renderSignIn() {
@@ -4131,6 +4132,7 @@ function signedOut() {
   pushDropLocal();
   storeDel('ad.session'); storeDel('ad.data'); storeDel('ad.platform'); storeDel('ad.platformSync');
   themePending = undefined; setThemeCss(null);
+  storeDel('ad.news'); NEWS = { list: null, last: 0, busy: false, err: '', from: 0 };
   storeDel('ad.chat'); clearTimeout(CHAT.timer); liveStop(); CHAT = { msgs: [], pending: [], last: 0, gen: '', cached: false, fresh: false, draft: '', timer: null, busy: false, seq: 0 };
   D = null; closeAlbum(); syncBack();
   signState = { members: null, name: null, hint: '', busy: false, err: '' };
@@ -4156,6 +4158,62 @@ function installCard() {
 }
 function installApp() { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall.userChoice.then(function () { deferredInstall = null; show(view); }); }
 function hideInstall() { storeSet('ad.installHidden', '1'); show(view); }
+
+/* ---------- announcements ----------
+ * App update notes, on their own page behind the megaphone in the header. The chat check also brings
+ * the newest note's number, so a gold dot shows on the megaphone until this phone has opened the page. */
+var NEWS = { list: null, last: 0, busy: false, err: '', from: 0 };
+function newsSeen() { return Number(storeGet('ad.newsSeen') || 0); }
+function newsDot() {
+  var b = document.getElementById('mega'), on = NEWS.last > newsSeen();
+  b.classList.toggle('has', on);
+  b.setAttribute('aria-label', on ? 'Announcements, new' : 'Announcements');
+}
+function newsOpen() { return !!document.querySelector('#scrim.on #newsList'); }
+function newsTake(last) {
+  if (!last || last === NEWS.last) return;
+  NEWS.last = last;
+  if (newsOpen()) newsLoad(); else newsDot();
+}
+function newsHtml() {
+  if (!NEWS.list) return NEWS.err ? oops('Couldn\'t load announcements', NEWS.err, 'newsLoad()')
+    : '<div aria-busy="true" aria-label="Loading">' + [1, 2, 3].map(function () {
+      return '<div class="news"><div class="sk ln" style="width:30%"></div><div class="sk ln" style="width:95%"></div><div class="sk ln" style="width:60%"></div></div>'; }).join('') + '</div>';
+  if (!NEWS.list.length) return '<div class="news muted">Nothing yet. When something in the app changes, it shows up here.</div>';
+  return NEWS.list.map(function (n) {
+    return '<article class="news"><div class="when">' + esc(chatDayLabel(n.time)) + (NEWS.from && n.id > NEWS.from ? '<span class="tag">New</span>' : '') + '</div>' +
+      '<div class="txt">' + chatLinkify(n.text) + '</div></article>';
+  }).join('');
+}
+function newsRedraw() { var box = document.getElementById('newsList'); if (box) box.innerHTML = newsHtml(); }
+function openNews() {
+  memberOpen = null;
+  NEWS.from = newsSeen(); NEWS.err = '';     // what was already seen before this visit: anything newer gets a "New" tag
+  if (!NEWS.list) try { var c = JSON.parse(storeGet('ad.news') || 'null'); if (Array.isArray(c)) NEWS.list = c; } catch (e) {}
+  document.getElementById('modal').innerHTML = '<button class="close" onclick="closeAlbum()" aria-label="Close">×</button>' +
+    '<div class="nhead"><span class="sicon">' + document.querySelector('#mega .ti').outerHTML + '</span><div><h2>Announcements</h2><div class="t2">What\'s new in the app</div></div></div>' +
+    '<div id="newsList">' + newsHtml() + '</div>';
+  openScrim();
+  newsLoad();
+}
+function newsLoad() {
+  if (NEWS.busy) return;
+  NEWS.busy = true;
+  if (NEWS.err) { NEWS.err = ''; newsRedraw(); }
+  var box = NEWS;                             // signing out swaps NEWS: a late answer is dropped
+  api('getNews', [], 15000).then(function (list) {
+    if (box !== NEWS) return;
+    NEWS.busy = false; NEWS.list = list || [];
+    storeSet('ad.news', JSON.stringify(NEWS.list));
+    if (NEWS.list.length) NEWS.last = Math.max(NEWS.last, NEWS.list[0].id);
+    if (newsOpen()) { newsRedraw(); if (NEWS.list.length) storeSet('ad.newsSeen', String(Math.max(newsSeen(), NEWS.list[0].id))); }
+    newsDot();
+  }, function (e) {
+    if (box !== NEWS) return;
+    NEWS.busy = false; NEWS.err = e;
+    if (!NEWS.list) newsRedraw();
+  });
+}
 
 /* ---------- club chat ----------
  * One group chat. Messages come from the server. While the Chat tab is open the app asks for anything
@@ -4241,11 +4299,10 @@ function chatListHtml() {
     var first = newStamp || prev.name !== m.name;
     var last = !next || next.name !== m.name || stamped(i + 1);
     var mine = m.name === me, pic = chatIsPic(m), big = !pic && !CHAT_GIF_RE.test(m.text) && chatIsEmoji(m.text);
-    var cls = 'msg-row' + (mine ? ' me' : '') + (m.club ? ' club' : '') + (first ? ' first' : '') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : '');
+    var cls = 'msg-row' + (mine ? ' me' : '') + (first ? ' first' : '') + (m.pending ? ' pending' : '') + (m.failed ? ' failed' : '');
     var tap = m.failed ? ' onclick="chatRetry(' + m.tmp + ')"' : (mine && m.id ? ' onclick="chatPick(this)"' : '');
     h += '<div class="' + cls + '"' + (m.id ? ' data-id="' + m.id + '"' : '') + '>';
-    // "Club Music" update notes (m.club) wear the app icon instead of a member's photo.
-    if (!mine) h += !last ? '<span class="gap"></span>' : m.club ? '<span class="mini clubface"><img src="icons/icon-192.png" alt=""></span>' : face(m.name, 'mini');
+    if (!mine) h += last ? face(m.name, 'mini') : '<span class="gap"></span>';
     h += '<div class="min0">' + (!mine && first ? '<div class="who2">' + esc(m.name) + '</div>' : '') +
       (pic ? chatPhotoBubble(m) : chatBubble(m.text, tap, last && !big, big)) + '</div>';
     if (m.failed) h += '<button class="bang" onclick="chatRetry(' + m.tmp + ')" aria-label="Didn\'t send. Tap to try again">!</button>';
@@ -4716,6 +4773,7 @@ function chatTake(r) {
   CHAT.last = r.last || 0; CHAT.gen = r.gen || ''; CHAT.fresh = true;
   if (changed || firstAnswer) { chatSaveCache(); chatRedrawList(); if (view !== 'chat' && window.swipeWarm) swipeWarm(); }
   if (view === 'chat') chatMarkSeen(); else chatDot();
+  newsTake(r.news);
 }
 
 function chatTyped(el) {

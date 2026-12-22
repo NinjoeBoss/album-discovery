@@ -878,9 +878,6 @@
   .chat .msg-row:not(.me) { gap: 12px; } /* room for the tail's hook so it never nicks the face */
   .chat .bub.big { background: none !important; padding: 0 2px; font-size: 44px; line-height: 1.15; }
   .chat .who2 { font-size: var(--t-xs); font-weight: 400; color: var(--muted); margin: 0 0 2px 12px; }
-  /* "Club Music" app update notes */
-  .chat .clubface { background: var(--plum); }
-  .chat .msg-row.club .who2 { color: var(--plum-text); font-weight: 700; }
   .chat .rcpt { align-self: flex-end; font-size: var(--t-xs); font-weight: 500; color: var(--muted); margin: 4px 8px 0 0; }
   .chat .rcpt.c-err { color: var(--err-text); }
   /* each message's time sits just past the right edge; dragging the list left slides it (and your bubbles) in */
@@ -1172,10 +1169,20 @@
     display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; flex: none; }
   .cog .ti { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .cog:hover { background: rgba(255,255,255,.22); }
-  .cog + .avatar { margin-left: 12px; }
-  @media (prefers-reduced-motion: no-preference) { .cog .ti { transition: transform .5s cubic-bezier(.2,.8,.2,1); } .cog:active .ti { transform: rotate(90deg); } }
-  .shead { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; padding-right: 40px; }
-  .shead h2 { margin: 0; }
+  .cog + .avatar { margin-left: 0; }
+  /* announcements: the megaphone beside the cog, with a gold dot until the newest note has been opened */
+  .cog + .cog { margin-left: 0; }
+  .mega { position: relative; }
+  .mega.has::after { content: ''; position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 99px; background: var(--gold); box-shadow: 0 0 0 2px var(--bar); }
+  @media (prefers-reduced-motion: no-preference) { .cog .ti { transition: transform .5s cubic-bezier(.2,.8,.2,1); } .cog:active .ti { transform: rotate(90deg); } .mega:active .ti { transform: rotate(-12deg); } }
+  .shead, .nhead { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; padding-right: 40px; }
+  .shead h2, .nhead h2 { margin: 0; }
+  .news { padding: 16px 0; border-top: 1px solid var(--line); }
+  .news:first-child { border-top: 0; }
+  .news .when { font-size: var(--t-sm); font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+  .news .when .tag { margin: 0 0 0 8px; vertical-align: 1px; }
+  .news .txt { white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
+  .news .txt a { color: var(--plum-text); }
   .sicon { width: 52px; height: 52px; border-radius: 50%; background: var(--plum2-bg); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
   .sicon .ti { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .sgroup { margin-top: 4px; }

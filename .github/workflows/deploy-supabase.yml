@@ -106,7 +106,7 @@ jobs:
           anon=$(curl -sSf --max-time 30 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/api-keys" \
             | python3 -c 'import json,sys; print(next(k["api_key"] for k in json.load(sys.stdin) if k.get("name")=="anon"))')
           echo "::add-mask::$anon"
-          for t in members ratings sessions chat; do
+          for t in members ratings sessions chat news; do
             code=$(curl -s -o /tmp/rest.txt -w '%{http_code}' --max-time 30 -H "apikey: $anon" -H "Authorization: Bearer $anon" -H "Accept-Profile: club" \
               "https://$SUPABASE_PROJECT_REF.supabase.co/rest/v1/$t?select=*&limit=1")
             if [ "$code" = 200 ] && [ "$(cat /tmp/rest.txt)" != "[]" ]; then echo "::error title=Security check::club.$t can be read with the public key!"; exit 1; fi
