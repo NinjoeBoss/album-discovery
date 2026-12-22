@@ -812,18 +812,18 @@ async function chatGen() { return String((await kvGet("chat|gen")) ?? "1"); }
 async function getChat(s: Session, sinceArg: unknown, gen: unknown, here?: unknown) {
   if (here === true) await sql`update club.members set active_at = now() where name = ${s.member}`;
   let since = Math.max(0, Number(sinceArg) || 0);
-  const [[{ last }], g] = await Promise.all([sql`select coalesce(max(id), 0)::int last from club.chat`, chatGen()]);
+  // news = the newest announcement, so the megaphone's dot stays current without a check of its own
+  const [[{ last, news }], g] = await Promise.all([
+    sql`select (select coalesce(max(id), 0) from club.chat)::int last, (select coalesce(max(id), 0) from club.news)::int news`, chatGen()]);
   if (String(gen || "") !== g) since = 0;
-  if (since && since >= last) return { last, gen: g, messages: [], full: false };
-  const rowOf = (r: any) => r.kind === "club"
-    ? { id: Number(r.id), time: new Date(r.at).getTime(), name: CLUB_NAME, club: true, text: r.text }
-    : { id: Number(r.id), time: new Date(r.at).getTime(), name: r.name, text: r.text };
+  if (since && since >= last) return { last, gen: g, news, messages: [], full: false };
+  const rowOf = (r: any) => ({ id: Number(r.id), time: new Date(r.at).getTime(), name: r.name, text: r.text });
   if (since) {
     const fresh = await sql`select * from club.chat where id > ${since} and text <> '' order by id limit ${CHAT_LOAD + 1}`;
-    if (fresh.length <= CHAT_LOAD) return { last, gen: g, messages: await withPhotos(fresh.map(rowOf)), full: false };
+    if (fresh.length <= CHAT_LOAD) return { last, gen: g, news, messages: await withPhotos(fresh.map(rowOf)), full: false };
   }
   const rows = await sql`select * from (select * from club.chat where text <> '' order by id desc limit ${CHAT_LOAD}) t order by id`;
-  return { last, gen: g, messages: await withPhotos(rows.map(rowOf)), full: true };
+  return { last, gen: g, news, messages: await withPhotos(rows.map(rowOf)), full: true };
 }
 
 async function postChat(s: Session, textArg: unknown) {
@@ -842,11 +842,21 @@ async function postChat(s: Session, textArg: unknown) {
   });
 }
 
+/* ---------- announcements ---------- */
+
+const NEWS_LOAD = 50;
+
+/** App update notes, newest first (the megaphone in the header). */
+async function getNews() {
+  const rows = await sql`select id, at, text from club.news order by id desc limit ${NEWS_LOAD}`;
+  return rows.map((r) => ({ id: Number(r.id), time: new Date(r.at).getTime(), text: r.text }));
+}
+
 /**
- * App update notes from "Club Music" (posted by the club-update.yml workflow after a change goes
- * live). Needs CRON_SECRET. `key` (say the commit) makes a rerun post nothing new.
+ * Posts an app update note (club-update.yml runs this after a change goes live). Needs CRON_SECRET.
+ * `key` (say the commit) makes a rerun post nothing new. No phone notification on purpose: open apps
+ * get the ping and show the gold dot, everyone else sees it next time they open the app.
  */
-const CLUB_NAME = "Club Music";
 async function announce(secretArg: unknown, textArg: unknown, keyArg: unknown) {
   const secret = Deno.env.get("CRON_SECRET") || "";
   if (secret.length < 32 || String(secretArg || "") !== secret) fail("Not allowed.");
@@ -858,13 +868,9 @@ async function announce(secretArg: unknown, textArg: unknown, keyArg: unknown) {
     const fresh = await sql`insert into club.kv (key, value) values (${"announce|" + key}, 'true') on conflict do nothing returning key`;
     if (!fresh.length) return { posted: false, reason: "already posted for " + key };
   }
-  const msg = await locked(async (tx) => {
-    const [r] = await tx`insert into club.chat (id, kind, name, text) select coalesce(max(id), 0) + 1, 'club', null, ${text} from club.chat returning id, at`;
-    return { id: Number(r.id), time: new Date(r.at).getTime(), name: CLUB_NAME, club: true, text };
-  });
-  await inBackground(chatPing(msg.id));
-  await inBackground(notify("chat", { title: CLUB_NAME, body: chatPreview(text), tag: "chat", url: "./?go=chat" }));
-  return { posted: true, id: msg.id };
+  const [r] = await sql`insert into club.news (text) values (${text}) returning id`;
+  await inBackground(chatPing(0));
+  return { posted: true, id: Number(r.id) };
 }
 
 async function deleteChat(s: Session, idArg: unknown) {
@@ -1178,6 +1184,7 @@ async function dispatch(req: any) {
     case "submitShare": return submitShare(s, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     case "removeShare": return removeShare(s, a[0]);
     case "getChat": return getChat(s, a[0], a[1], a[2]);
+    case "getNews": return getNews();
     case "chatAway": await sql`update club.members set active_at = null where name = ${s.member}`; return true;
     case "chatLive": return chatLive();
     case "postChat": return postChat(s, a[0]);
