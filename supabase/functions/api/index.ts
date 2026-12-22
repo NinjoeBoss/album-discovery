@@ -304,6 +304,20 @@ async function kvSet(key: string, value: unknown, hours?: number) {
             on conflict (key) do update set value = excluded.value, expires = excluded.expires`;
 }
 
+/** Album search, with each full answer kept for an hour: Apple only allows about 20 searches a minute. */
+async function searchAlbums(query: unknown) {
+  const q = String(query ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+  const key = "search1|" + q.toLowerCase();
+  const saved = await kvGet(key);
+  if (saved) return saved;
+  const { list, complete } = await L.searchAlbums(q);
+  if (complete && list.length) {
+    await sql`delete from club.kv where key like 'search1|%' and expires < now()`;
+    await kvSet(key, list, 1);
+  }
+  return list;
+}
+
 /** Fills in missing covers, links and tracklists, spending at most LOOKUP_MS. Saves what it finds. */
 async function fillLookups(rows: any[], budgetMs = LOOKUP_MS) {
   const deadline = Date.now() + budgetMs;
@@ -1158,7 +1172,7 @@ async function dispatch(req: any) {
   switch (action) {
     case "getData": return getData(s);
     case "submitRating": return submitRating(s, a[0], a[1], a[2], a[3], a[4], a[5]);
-    case "searchAlbums": return L.searchAlbums(a[0]);
+    case "searchAlbums": return searchAlbums(a[0]);
     case "submitPick": return submitPick(s, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
     case "removePick": return removePick(s, a[0], a[1]);
     case "submitShare": return submitShare(s, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

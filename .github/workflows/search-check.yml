@@ -1,0 +1,28 @@
+# Tries the album search against the real Apple and Spotify. Runs when the lookups change, or by hand.
+# Changes nothing; results show as notices on the run.
+name: Check album search
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'supabase/functions/api/lookups.ts'
+      - 'supabase/scripts/search_check.ts'
+      - '.github/workflows/search-check.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Search for real
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        run: deno run -A supabase/scripts/search_check.ts

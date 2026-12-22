@@ -12,11 +12,13 @@ async function assertRejects(fn: () => Promise<unknown>, _e?: unknown, includes 
 
 const NAMES = ["Brennan", "Jonathan", "William", "Luke", "Nathan"];
 const sentMail: any[] = [];
+let albumSearches = 0;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(input?.url || input);
   if (url.startsWith("https://mailer.test")) { sentMail.push(JSON.parse(init.body)); return new Response('{"ok":true,"result":true}'); }
   if (url.includes("itunes.apple.com/search?entity=album")) {
+    albumSearches++;
     return Response.json({ results: [{ collectionName: "Test Album", artistName: "Test Artist", artworkUrl100: "https://is1.mzstatic.com/x/100x100bb.jpg", collectionViewUrl: "https://music.apple.com/us/album/test/1", collectionId: 1, collectionExplicitness: "explicit", releaseDate: "2001-01-01", trackCount: 2, primaryGenreName: "Hip-Hop/Rap" }] });
   }
   if (url.includes("itunes.apple.com/lookup?entity=song")) {
@@ -465,6 +467,18 @@ Deno.test("Club Music update notes in the chat: secret, once per key, shown as t
   assert(chat.messages.filter((x: any) => !x.club).every((x: any) => x.name && x.name !== "Club Music"));
   await assertRejects(() => call("deleteChat", [r.id], LUKE), Error, "only delete your own");
   assertEquals(await call("deleteChat", [r.id], JON), true);    // Jonathan is an admin
+});
+
+Deno.test("album search: a repeat within the hour is answered from the saved list", async () => {
+  const before = albumSearches;
+  const first = await call("searchAlbums", ["Test  Album"]);
+  assertEquals([first.length, first[0].id, albumSearches - before], [1, 1, 1]);
+  const again = await call("searchAlbums", ["test album "]);
+  assertEquals(again.map((x: any) => [x.id, x.album, x.artist, x.cover]), first.map((x: any) => [x.id, x.album, x.artist, x.cover]));
+  assertEquals(albumSearches - before, 1);
+  await sql`update club.kv set expires = now() - interval '1 minute' where key = 'search1|test album'`;
+  await call("searchAlbums", ["test album"]);
+  assertEquals(albumSearches - before, 2);
 });
 
 Deno.test("songLinks, avatars, platform", async () => {
