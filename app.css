@@ -1439,3 +1439,50 @@
 
   /* Settings > Motion > Animations off: the whole app keeps still, like the phone's Reduce Motion */
   html.nomotion *, html.nomotion *::before, html.nomotion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+
+  /* ---------- Christmas look (html.xmas, Dec 24 to 30, 2026) ----------
+     Evergreen in place of the club purple, cranberry for labels and links, a snowy page. Switches and your chat bubbles are green: red ones looked like errors. Member colors, medals, gold stars and
+     messages keep their meaning. Everything that moves only fades or slides its own layer, so the header is never repainted. */
+  html.xmas {
+    --ink: #16241d; --plum: #1c4d39; --plum2: #b3202f; --canvas: #e9f0ed; --band: #f1f6f3; --line: #cfddd6; --muted: #4f6158;
+    --bar: #12352a; --plum-text: #1c4d39; --plum2-bg: #1f7a4d; --deep: #12352a; --deep2: #1c4d39; --on-bar-dim: #bdd5c8;
+    --shadow: rgba(18,53,42,.14); --scrim: rgba(12,33,26,.6); --lift: rgba(18,53,42,.26); --hglow: 58 150 106; --bub-them: #e3ebe7;
+  }
+  html.xmas[data-theme="dark"] {
+    --ink: #e8f2ec; --plum: #2a694e; --plum2: #ff7276; --canvas: #0a120e; --card: #14211b; --band: #1c2e25; --line: #2a4035; --muted: #9db4a8;
+    --bar: #0c211a; --plum-text: #aee0c6; --plum2-bg: #267a52; --shadow: rgba(0,0,0,.45); --scrim: rgba(5,10,8,.72); --lift: rgba(0,0,0,.5);
+    --chat-bg: #0a120e; --bub-them: #1f2f27; --bub-them-ink: #eaf4ee;
+  }
+  .xsnow, .xlights, .xhat { display: none; pointer-events: none; }
+  /* snow behind the title and tabs: two sheets of flakes, each sliding down by exactly one tile */
+  html.xmas .xsnow { display: block; position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+  .xsnow::before, .xsnow::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; }
+  .xsnow::before { top: -120px; opacity: .5; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='14' cy='18' r='1.6'/%3E%3Ccircle cx='52' cy='44' r='1.1'/%3E%3Ccircle cx='88' cy='12' r='1.4'/%3E%3Ccircle cx='106' cy='66' r='1.7'/%3E%3Ccircle cx='30' cy='82' r='1.3'/%3E%3Ccircle cx='70' cy='98' r='1.6'/%3E%3C/g%3E%3C/svg%3E"); }
+  .xsnow::after { top: -90px; opacity: .4; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='8' cy='30' r='.9'/%3E%3Ccircle cx='34' cy='8' r='.7'/%3E%3Ccircle cx='58' cy='52' r='1'/%3E%3Ccircle cx='80' cy='22' r='.8'/%3E%3Ccircle cx='22' cy='68' r='.8'/%3E%3Ccircle cx='70' cy='80' r='.7'/%3E%3C/g%3E%3C/svg%3E"); }
+  /* string lights along the bottom of the header: the wire and unlit bulbs, then two lit sets that take turns.
+     Tiles stretch a little to fit any phone's width with no gap (round, and preserveAspectRatio none) */
+  html.xmas .xlights { display: block; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 28px; }
+  .xlights, .xlights::before, .xlights::after { background: 0 0 / 130px 28px round; }
+  .xlights { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='28' viewBox='0 0 130 28' preserveAspectRatio='none'%3E%3Cpath d='M0 1Q32.5 13 65 1T65 1Q97.5 13 130 1' fill='none' stroke='%23357a5b' stroke-width='1.6'/%3E%3Cg transform='translate(17 6.4) rotate(-8)'%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%23e5383b'/%3E%3Crect x='-2' y='-.6' width='4' height='4.4' rx='1' fill='%23357a5b'/%3E%3C/g%3E%3Cg transform='translate(48 6.4) rotate(8)'%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%23e0a21b'/%3E%3Crect x='-2' y='-.6' width='4' height='4.4' rx='1' fill='%23357a5b'/%3E%3C/g%3E%3Cg transform='translate(82 6.4) rotate(-8)'%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%23259a5c'/%3E%3Crect x='-2' y='-.6' width='4' height='4.4' rx='1' fill='%23357a5b'/%3E%3C/g%3E%3Cg transform='translate(113 6.4) rotate(8)'%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%233f93c9'/%3E%3Crect x='-2' y='-.6' width='4' height='4.4' rx='1' fill='%23357a5b'/%3E%3C/g%3E%3C/svg%3E"); }
+  .xlights::before, .xlights::after { content: ''; position: absolute; inset: 0; }
+  .xlights::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='28' viewBox='0 0 130 28' preserveAspectRatio='none'%3E%3Cdefs%3E%3CradialGradient id='g0'%3E%3Cstop stop-color='%23ff5a5f' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%23ff5a5f' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g2'%3E%3Cstop stop-color='%2345d98a' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%2345d98a' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg transform='translate(17 6.4) rotate(-8)'%3E%3Ccircle cy='8.5' r='11' fill='url(%23g0)'/%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%23ff5a5f'/%3E%3Cellipse cx='-1.1' cy='6.6' rx='.9' ry='1.8' fill='%23fff' opacity='.85'/%3E%3C/g%3E%3Cg transform='translate(82 6.4) rotate(-8)'%3E%3Ccircle cy='8.5' r='11' fill='url(%23g2)'/%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%2345d98a'/%3E%3Cellipse cx='-1.1' cy='6.6' rx='.9' ry='1.8' fill='%23fff' opacity='.85'/%3E%3C/g%3E%3C/svg%3E"); }
+  .xlights::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='28' viewBox='0 0 130 28' preserveAspectRatio='none'%3E%3Cdefs%3E%3CradialGradient id='g1'%3E%3Cstop stop-color='%23ffd35c' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%23ffd35c' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g3'%3E%3Cstop stop-color='%237fd0ff' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%237fd0ff' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg transform='translate(48 6.4) rotate(8)'%3E%3Ccircle cy='8.5' r='11' fill='url(%23g1)'/%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%23ffd35c'/%3E%3Cellipse cx='-1.1' cy='6.6' rx='.9' ry='1.8' fill='%23fff' opacity='.85'/%3E%3C/g%3E%3Cg transform='translate(113 6.4) rotate(8)'%3E%3Ccircle cy='8.5' r='11' fill='url(%23g3)'/%3E%3Cpath d='M0 3C3.6 3.6 4.4 7 3 10 2 12 .8 13.4 0 14-.8 13.4-2 12-3 10-4.4 7-3.6 3.6 0 3z' fill='%237fd0ff'/%3E%3Cellipse cx='-1.1' cy='6.6' rx='.9' ry='1.8' fill='%23fff' opacity='.85'/%3E%3C/g%3E%3C/svg%3E"); }
+  html.xmas main:not(.chatting):not(:has(> .chat)) { padding-top: 28px; } /* room for the bulbs above the first card (not Chat, also while it's being swiped in) */
+  html.xmas.kb .xlights { display: none; } /* typing in the chat: every line counts */
+  /* Santa hats: on your own photo, and on everyone who has rated this week's album */
+  html.xmas .brand { position: relative; }
+  .xhat, html.xmas .faces .rated::after { filter: drop-shadow(0 1px 1px rgba(0,0,0,.28)); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 32'%3E%3Cpath d='M5 24C6 13 13 4 23 4c8 0 12 6 13 13l-4 1c-1-4-3-6-5-6 1 4 1 8 1 12z' fill='%23d32436'/%3E%3Cpath d='M23 4c8 0 12 6 13 13l-4 1c-1-4-3-6-5-6-1-3-2-6-4-8z' fill='%23a81a2a'/%3E%3Crect x='2' y='21' width='29' height='8.5' rx='4.25' fill='%23fff'/%3E%3Ccircle cx='34.5' cy='19.5' r='4.5' fill='%23fff'/%3E%3Cpath d='M4 27.4c6 2.6 19 2.6 25 0-1 1.4-2.600 2.100-4.300 2.100H6.300C5.500 29.500 4.500 28.600 4 27.400z' fill='%23cfdde2'/%3E%3C/svg%3E") center / contain no-repeat; }
+  html.xmas .avatar[style*="flex"] + .xhat { display: block; position: absolute; right: -7px; top: -11px; width: 30px; height: 24px; transform: rotate(16deg); } /* shows with the photo (prep sets its display) */
+  html.xmas .faces .rated { position: relative; }
+  html.xmas .faces .rated::after { content: ''; position: absolute; right: -6px; top: -10px; width: 25px; height: 20px; transform: rotate(16deg); pointer-events: none; }
+  /* candy cane under the current tab */
+  html.xmas .ink { background: repeating-linear-gradient(115deg, #fff 0 6px, #e0313f 6px 12px); }
+  @media (prefers-reduced-motion: no-preference) {
+    html.xmas .xsnow::before { animation: xSnowA 13s linear infinite; }
+    html.xmas .xsnow::after { animation: xSnowB 16s linear infinite; }
+    html.xmas .xlights::before { animation: xTwinkle 3.2s ease-in-out infinite; }
+    html.xmas .xlights::after { animation: xTwinkle 3.2s ease-in-out -1.6s infinite; }
+  }
+  @keyframes xSnowA { to { transform: translateY(120px); } }
+  @keyframes xSnowB { to { transform: translateY(90px); } }
+  @keyframes xTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }

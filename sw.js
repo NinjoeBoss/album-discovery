@@ -1,7 +1,7 @@
 /* Club Music service worker: makes the app open fast and work offline.
  * Bump VERSION whenever index.html, app.css or app.js changes so phones pick up the new copy,
  * and use the same value in index.html's app.css?v= and app.js?v= links (a test checks they match). */
-var VERSION = 'ad-v150';
+var VERSION = 'ad-v151';
 var ART = 'ad-art2', ART_MAX = 300; // saved covers, and how many to keep ('ad-art', the old store, kept every one)
 var SHELL = ['./', 'index.html', 'app.css?v=' + VERSION, 'app.js?v=' + VERSION, 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 

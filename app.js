@@ -199,14 +199,66 @@ function setThemeCss(t) {
     if (!t) { if (el) el.remove(); storeDel('ad.albumTheme'); }
     else { if (!el) { el = document.createElement('style'); el.id = 'albumTheme'; document.head.appendChild(el); } el.textContent = css; }
   }
-  root.classList.toggle('albumtheme', !!t);
+  root.classList.toggle('albumtheme', !!t && !xmasOn()); // resting while the Christmas look is on
   themeMeta();
 }
 /* The phone's status bar color follows the header bar. */
 function themeMeta() {
   var dark = document.documentElement.getAttribute('data-theme') === 'dark', t = document.documentElement.classList.contains('albumtheme') && themeCached();
   var meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.setAttribute('content', t ? t.bar[dark ? 1 : 0] : dark ? '#181524' : '#1e1b2e');
+  if (meta) meta.setAttribute('content', xmasOn() ? AD_XMAS_BAR[dark ? 1 : 0] : t ? t.bar[dark ? 1 : 0] : dark ? '#181524' : '#1e1b2e');
+}
+
+/* ---------- Christmas look ----------
+ * On between the two AD_XMAS dates (index.html, which also sets html.xmas before the page draws), unless this phone
+ * turned it off. While it's on, album colors rest and come back by themselves afterwards. */
+function xmasOn() { return document.documentElement.classList.contains('xmas'); }
+function applyXmas() {
+  var root = document.documentElement, on = adXmas();
+  if (on === xmasOn()) return;
+  if (!calm()) { root.classList.add('theming'); setTimeout(function () { root.classList.remove('theming'); }, 350); }
+  root.classList.toggle('xmas', on);
+  if (D) applyAlbumTheme(); else themeMeta();
+}
+function toggleXmas() {
+  if (xmasOn()) storeSet('ad.xmas', 'off'); else storeDel('ad.xmas');
+  applyXmas();
+  var el = document.getElementById('xmasBox'); if (el) el.outerHTML = xmasBox();
+  refreshThemeNote();
+}
+function xmasBox() {
+  if (!adXmasDay()) return '';
+  var on = xmasOn();
+  return '<div class="mt12 pushlist" id="xmasBox"><button class="pushrow" role="switch" aria-checked="' + on + '" onclick="toggleXmas()">' +
+    '<span><b>Christmas look</b><small>Lights, snow and holiday colors through ' + esc(fmtDate(AD_XMAS[1])) + '</small></span><i class="tgl' + (on ? ' on' : '') + '"></i></button></div>';
+}
+// The app can stay open past the last day: check again whenever it comes back to the front.
+document.addEventListener('visibilitychange', function () { if (!document.hidden) applyXmas(); });
+/* A few seconds of snow over the whole screen, the first time the app opens each day. Taps go straight through it. */
+function flurry() {
+  if (!xmasOn() || calm() || storeGet('ad.snowDay') === localToday()) return;
+  storeSet('ad.snowDay', localToday());
+  var W = window.innerWidth, H = window.innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1), LAST = 7500;
+  var c = document.createElement('canvas'); c.className = 'confetti'; c.width = W * dpr; c.height = H * dpr;
+  var x = c.getContext('2d'); x.scale(dpr, dpr); document.body.appendChild(c);
+  var P = [];
+  for (var i = 0; i < 80; i++) {
+    var near = Math.random(); // nearer flakes are bigger and fall faster
+    P.push({ x: Math.random() * W, y: -10 - Math.random() * H, r: 1.4 + near * 2.4, v: 70 + near * 90, sway: 8 + Math.random() * 18, p: Math.random() * 6.28 });
+  }
+  x.fillStyle = isDark() ? '#ffffff' : '#a9cbdc'; // white on dark, icy blue on white cards
+  var t0 = null, tl = null;
+  requestAnimationFrame(function f(t) {
+    if (t0 === null) t0 = tl = t;
+    var e = t - t0, dt = Math.min(.05, (t - tl) / 1000); tl = t;
+    x.clearRect(0, 0, W, H);
+    x.globalAlpha = .85 * Math.min(1, Math.max(0, (LAST - e) / 1500));
+    P.forEach(function (p) {
+      p.y += p.v * dt; if (p.y > H + 10) p.y = -10;
+      x.beginPath(); x.arc(p.x + Math.sin(e / 900 + p.p) * p.sway, p.y, p.r, 0, 6.28); x.fill();
+    });
+    if (e < LAST) requestAnimationFrame(f); else c.remove();
+  });
 }
 /* Saves right away on screen, then to the account. Goes back if the server says no. */
 function saveAlbumTheme(next) {
@@ -235,6 +287,7 @@ function themeClear() {
 function themeNowText() {
   var src = themeSource(), t = themeConf() || {};
   if (themeMsg) return themeMsg;
+  if (xmasOn()) return 'The Christmas look is on through ' + fmtDate(AD_XMAS[1]) + (themeSource() ? ', so your album colors are resting until then. Turn it off above to see them now.' : '.');
   if (!src) return t.week ? 'This week\'s pick has no cover yet, so the usual purple is showing.' : 'Showing the club\'s usual purple.';
   return 'Showing the colors of ' + src.a.album + (src.why === 'week' ? ', this week\'s pick.' : '.');
 }
@@ -919,7 +972,7 @@ function renderHome() {
     // Everyone's photo: full color once they've rated, faded until they do.
     '<div class="faces open"' + open + ' aria-label="See everyone\'s ratings"><div class="row5">' + D.members.map(function (m) {
       var done = a.ratings[m] != null;
-      return '<span title="' + esc(m + (done ? ' has rated it' : ' hasn\'t rated yet')) + '">' + face(m, 'mini' + (done ? '' : ' off')) + '</span>';
+      return '<span' + (done ? ' class="rated"' : '') + ' title="' + esc(m + (done ? ' has rated it' : ' hasn\'t rated yet')) + '">' + face(m, 'mini' + (done ? '' : ' off')) + '</span>';
     }).join('') + '</div><span class="t2">' + (a.count === D.members.length ? 'Everyone has rated this one' : a.count + ' of ' + D.members.length + ' rated') + '</span></div>' +
     '<div class="listen"><button class="btn primary' + (mine != null ? ' mine' : '') + '" onclick="goRate(' + a.row + ')">' +
       (mine != null ? 'Your score: ' + num(mine) + '<span class="yours">· Edit</span>' : 'Rate it') + '</button></div>' +
@@ -2129,7 +2182,7 @@ function openSettings() {
     '<div class="shead"><span class="sicon">' + COG + '</span><div><h2>Settings</h2><div class="t2">' + (m ? 'Signed in as ' + esc(m) : 'Not signed in as a member') + '</div></div></div>';
   // Album format (vinyl, CD, cassette) is resting while the album popup shows its art edge to edge: formatBox() brings it back.
   h += '<div class="sgroup"><div class="ml0 section-title">Motion</div>' + motionBox() + '</div>';
-  h += '<div class="sgroup"><div class="ml0 section-title">Appearance</div>' + themeSeg() + '</div>';
+  h += '<div class="sgroup"><div class="ml0 section-title">Appearance</div>' + themeSeg() + xmasBox() + '</div>';
   if (m) {
     h += '<div class="sgroup"><div class="ml0 section-title">Album colors</div>' + albumThemeBox() + '</div>';
     h += '<div class="sgroup"><div class="ml0 section-title">Listen on</div>' + platformSeg() + '</div>';
@@ -2880,6 +2933,7 @@ function confetti(from) {
   if (from && from.getBoundingClientRect) { var rc = from.getBoundingClientRect(); if (rc.width) { ox = rc.left + rc.width / 2; oy = Math.min(H - 20, Math.max(40, rc.top)); } }
   var cols = ['#d99a09', '#ffec99', '#6c5c9d', '#3d3557', '#1db954', '#fa2d48'];
   for (var k in COLORS) cols.push(COLORS[k]);
+  if (xmasOn()) cols = ['#c62839', '#1f7a4d', '#ffc94d', '#ffffff', '#e5484d', '#35b36b', '#bfe3f2'];
   var P = [];
   for (var i = 0; i < 150; i++) {
     P.push({ x: ox + (Math.random() - .5) * 40, y: oy, vx: (Math.random() - .5) * 13, vy: -(Math.random() * 13 + 6),
@@ -4930,6 +4984,7 @@ function start() {
   if (cached) { cached.today = localToday(); prep(cached); show('home'); runPendingGo(); }
   refresh(!cached);
   pushSync();
+  setTimeout(flurry, 700);
 }
 
 /* Coming back to the app after a while, or after a notification about a rating or pick came in while it was
